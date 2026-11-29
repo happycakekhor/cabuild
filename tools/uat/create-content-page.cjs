@@ -6,6 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
  let data,queueSuccess=false;const posts=[],errors=[],blocked=[];
  await context.route('**/api/**',async r=>{
   const req=r.request(),path=new URL(req.url()).pathname;
+  if(path==='/api/account/create-models')return r.fulfill({json:{models:{video:[{id:'veo-fast',label:'Veo Fast'},{id:'seedance-2.0',label:'Seedance 2.0'}],image:[{id:'gpt-image-2',label:'GPT Image 2'},{id:'nanobanana-pro',label:'Nano Banana Pro'}],text:[{id:'gpt-6.1-sol',label:'GPT 6.1 Sol'},{id:'gpt-6.2-sol',label:'GPT 6.2 Sol'}]},errors:{},checkedAt:new Date().toISOString()}});
   if(path==='/api/app'&&data)return r.fulfill({json:data});
   if(/credits|credentials|integrations/.test(path))return r.fulfill({json:{user:{name:'Fixture'},workspace:{credits:100},providers:[]}});
   if(path==='/api/drama/brief-jobs')return r.fulfill({json:{jobs:[]}});

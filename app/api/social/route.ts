@@ -1,6 +1,7 @@
 import { nextScheduledRun, normalizeAutomationSchedule } from "@/lib/automation-schedule";
 import { resolvePublishingCopy } from "@/lib/publishing-copy";
-import { generatePublishingCopyWithGpt55 } from "@/lib/providers/kie";
+import { generatePublishingCopy, generateWritingJson } from "@/lib/providers/kie-writing";
+import { CreateModelError, getCreateModelCatalog, selectAvailableModel } from "@/lib/providers/kie-catalog";
 import { runScheduledAutomation, generateAutomationDraft } from "@/lib/automation-runner";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/session";
@@ -9,7 +10,7 @@ import { defaultPersonaProfile, id, mutateDb } from "@/lib/store";
 import type { Asset, AutomationJob, AutomationRule, AutomationSourceRun, AutomationSourceWatcher, Brief, CompetitorResult, GenerationAssetReference, PersonaMediaAsset, PersonaProfile, Platform, PublishItem, ResearchScan } from "@/lib/types";
 import { appendPersonaContext, buildPersonaContext, normalizePersonaProfile, normalizeWritingSamples } from "@/lib/persona";
 import { completeKeywordScanRun, completeSocialUrlScanRun, crawlPersonaSourcesWithApify, fetchTrendSignals, scanKeywordsWithApify, scanSocialUrl, startKeywordScanRun, startSocialUrlScanRun } from "@/lib/providers/apify";
-import { KieBriefError, buildAiBriefPrompt, buildContentPlanPrompt, buildFinalVideoPromptInstruction, generateContentPlanWithGemini, generateContentPlanWithGpt55, generateFinalVideoPromptWithGpt55, generateImage, generatePersonaAutofillWithGpt55, generateSeedanceVideo, generateVeoVideo, getMarketTask, getVeoVideo } from "@/lib/providers/kie";
+import { KieBriefError, buildAiBriefPrompt, buildContentPlanPrompt, buildFinalVideoPromptInstruction, generateContentPlanWithGemini, generateContentPlanWithGpt55, generateImage, generatePersonaAutofillWithGpt55, generateSeedanceVideo, generateVeoVideo, getMarketTask, getVeoVideo } from "@/lib/providers/kie";
 import { getConnectedUploadPostAccounts, publishPhotoPost, publishTextPost, publishVideoPost } from "@/lib/providers/uploadPost";
 
 const allowedPlatforms: Platform[] = ["TikTok", "Instagram", "YouTube", "LinkedIn", "Facebook", "X"];
@@ -1856,42 +1857,17 @@ export async function POST(req: Request) {
     }));
     const promptWithPersona = appendPersonaContext(prompt, personaContext);
     const fullInstruction = buildFinalVideoPromptInstruction(promptWithPersona, refineTemplate);
-    await debugLog(workspaceId, {
-      action,
-      label: "Prompt sent to Kie GPT-5.5 for final research video prompt",
-      status: "started",
-      provider: "kie",
-      prompt: fullInstruction,
-      details: {
-        model: "gpt-5-5",
-        generationModel: String(body.generationModel || ""),
-        sourcePrompt: promptWithPersona,
-        duration: body.duration,
-        sourceUrl: String(body.sourceUrl || ""),
-        assetReferences: parseAssetReferences(body.assetReferences).map((ref) => ({ role: ref.role, fileName: ref.fileName, url: ref.url || "" }))
-      }
-    });
     try {
-      const refined = await generateFinalVideoPromptWithGpt55(promptWithPersona, refineTemplate);
-      await debugLog(workspaceId, {
-        action,
-        label: "Kie GPT-5.5 returned final research video prompt for G01",
-        status: "success",
-        provider: "kie",
-        prompt: refined.videoPrompt,
-        details: { model: "gpt-5-5", characters: refined.videoPrompt.length, debugJson: refined.debugJson }
-      });
-      return NextResponse.json(refined);
+      const model = selectAvailableModel(await getCreateModelCatalog(), "text", body.publishingCopyModel);
+      const result = await generateWritingJson(fullInstruction, model);
+      const videoPrompt = typeof result.videoPrompt === "string" ? result.videoPrompt.trim() : "";
+      if (!videoPrompt) throw new Error("The writing model returned an incomplete video prompt. Try again.");
+      await debugLog(workspaceId, { action, label: "Research video prompt prepared", status: "success", provider: "kie", details: { model, characters: videoPrompt.length } });
+      return NextResponse.json({ videoPrompt });
     } catch (error) {
-      await debugLog(workspaceId, {
-        action,
-        label: "Kie GPT-5.5 final research video prompt failed",
-        status: "failed",
-        provider: "kie",
-        prompt: promptWithPersona,
-        error: error instanceof Error ? error.message : "Kie GPT-5.5 video prompt failed"
-      });
-      return NextResponse.json({ error: error instanceof Error ? error.message : "Kie GPT-5.5 video prompt failed" }, { status: 502 });
+      const message = error instanceof Error ? error.message : "Could not prepare the video prompt. Try again.";
+      await debugLog(workspaceId, { action, label: "Research video prompt failed", status: "failed", provider: "kie", error: message });
+      return NextResponse.json({ error: message }, { status: error instanceof CreateModelError ? error.status : 502 });
     }
   }
 
@@ -2380,15 +2356,29 @@ export async function POST(req: Request) {
     } finally { await mutateDb(db=>{const row=db.automationSourceWatchers.find(item=>item.id===watcher.id&&item.workspaceId===workspaceId);if(row)row.runningUntil=undefined;}); }
   }
 
-  if (action === "generateDirectContent") {
+  if (action === "generateDraftFromPlan") {
+    const brief = await mutateDb(db => db.briefs.find(item => item.id === body.id && item.workspaceId === workspaceId));
+    if (!brief) return NextResponse.json({ error: "Content plan not found." }, { status: 404 });
+    body.generationType ||= contentKindFromFormat(brief.format);
+    body.prompt ||= defaultPromptForBrief(brief, body.generationType as "video" | "image" | "text");
+    body.platform ||= brief.platforms[0] || "TikTok";
+  }
+  if (action === "generateDirectContent" || action === "generateDraftFromPlan") {
     if (!String(body.prompt || "").trim()) return NextResponse.json({ error: "Describe your content before generating." }, { status: 400 });
     try {
+      const kind = String(body.generationType || "video");
+      if (kind !== "video" && kind !== "image" && kind !== "text") return NextResponse.json({ error: "Choose Video, Image, or Text." }, { status: 400 });
+      const needsCopy = body.captionMode === "generated" || body.hashtagsMode === "generated" || !String(body.caption || "").trim() || !parseList(body.hashtags).length;
+      const catalog = kind !== "text" || needsCopy ? await getCreateModelCatalog() : null;
+      body.generationModel = catalog ? selectAvailableModel(catalog, kind, body.generationModel) : "user-input";
+      body.publishingCopyModel = needsCopy && catalog ? (kind === "text" ? body.generationModel : selectAvailableModel(catalog, "text", body.publishingCopyModel)) : "user-input";
       const personaContext = body.usePersona === false ? "" : await mutateDb(db => buildPersonaContext(db.personaProfiles.find(item => item.workspaceId === workspaceId)));
-      const copy = await resolvePublishingCopy({ prompt: String(body.prompt), platform: String(body.platform || "TikTok"), generationType: String(body.generationType || "video"), personaContext, caption: body.caption, hashtags: body.hashtags, captionMode: body.captionMode, hashtagsMode: body.hashtagsMode }, generatePublishingCopyWithGpt55);
+      const copy = await resolvePublishingCopy({ prompt: String(body.prompt), platform: String(body.platform || "TikTok"), generationType: kind, personaContext, caption: body.caption, hashtags: body.hashtags, captionMode: body.captionMode, hashtagsMode: body.hashtagsMode, tone: body.tone, length: body.length }, instruction => generatePublishingCopy(instruction, String(body.publishingCopyModel)));
       Object.assign(body, copy);
-    } catch {
-      await debugLog(workspaceId, { action, label: "Publishing copy generation failed before content was queued", status: "failed", provider: "kie", error: "Caption or hashtags could not be generated." });
-      return NextResponse.json({ error: "Caption or hashtags could not be generated. Your inputs are still here. Try again or enter both fields yourself." }, { status: 502 });
+    } catch (error) {
+      const message = error instanceof CreateModelError ? error.message : "Caption or hashtags could not be generated. Try again or enter both fields yourself.";
+      await debugLog(workspaceId, { action, label: "Create Content stopped before content was queued", status: "failed", provider: "kie", error: message, details: { model: String(body.publishingCopyModel || body.generationModel || ""), code: error instanceof CreateModelError ? error.code : "incomplete_copy" } });
+      return NextResponse.json({ error: `${message} Your inputs are still here.`, code: error instanceof CreateModelError ? error.code : "incomplete_copy" }, { status: error instanceof CreateModelError ? error.status : 502 });
     }
   }
 
@@ -2712,11 +2702,14 @@ export async function POST(req: Request) {
       const selectedPersona = body.usePersona === false ? undefined : db.personaProfiles.find((item) => item.workspaceId === workspaceId);
       const personaContext = buildPersonaContext(selectedPersona);
       const basePrompt = enrichPromptWithAssetReferences(appendPersonaContext(String(body.prompt || defaultPromptForBrief(brief, generationType)), personaContext), generationType, assetReferences);
-      const caption = String(body.caption || defaultCaptionForBrief(brief));
-      const hashtags = parseList(body.hashtags || defaultHashtagsForBrief(brief, generationType).join(", "));
+      const caption = String(body.caption);
+      const hashtags = parseList(body.hashtags);
       const platform = (String(body.platform || brief.platforms[0] || "TikTok") as Platform);
       const generationSettings = {
         source: "content-creator",
+        captionMode: String(body.captionMode || "user"),
+        hashtagsMode: String(body.hashtagsMode || "user"),
+        publishingCopyModel: String(body.publishingCopyModel || "user-input"),
         usePersona: body.usePersona !== false,
         personaName: selectedPersona?.displayName || "",
         inputPrompt: String(body.prompt || ""),
@@ -2808,6 +2801,7 @@ export async function POST(req: Request) {
         source: "content-creator",
         captionMode: String(body.captionMode || "user"),
         hashtagsMode: String(body.hashtagsMode || "user"),
+        publishingCopyModel: String(body.publishingCopyModel || "user-input"),
         usePersona: body.usePersona !== false,
         personaName: selectedPersona?.displayName || "",
         inputPrompt: String(body.prompt || ""),

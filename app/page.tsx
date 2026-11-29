@@ -2,6 +2,7 @@
 import StatusToast, { useStatusToast } from "@/components/status-toast";
 import KieModelBalances from "@/components/kie-model-balances";
 import { BRIEF_MODELS, type BriefModelId } from "@/lib/kie-models";
+import type { CreateModelCatalog } from "@/lib/create-models";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -1128,21 +1129,6 @@ const contentFormatOptions = [
   "Long-form article"
 ];
 
-const generationModels = {
-  video: [
-    ["veo-fast", "Veo Fast", "$0.05-0.12/sec est."],
-    ["seedance-2.0", "Seedance 2.0", "$0.04-0.10/sec est."]
-  ],
-  image: [
-    ["gpt-image-2", "GPT-image 2", "$0.04-0.12/image est."],
-    ["nanobanana-pro", "Nanobanana Pro", "$0.03-0.08/image est."]
-  ],
-  text: [
-    ["gemini-3.5-flash", "Gemini 3.5 Flash", "<$0.01/post est."],
-    ["claude-opus-4.8", "Claude Opus 4.8", "$0.02-0.10/post est."]
-  ]
-} as const;
-
 type AssetReference = { role: "product photo" | "avatar/persona" | "logo" | "audio"; fileName: string; previewUrl: string; file: File };
 type GenerationAssetReference = Pick<AssetReference, "role" | "fileName"> & { url?: string; storageKey?: string; contentType?: string };
 type ReferenceRole = AssetReference["role"];
@@ -1575,14 +1561,35 @@ function BriefPanel({ data, run, setScreen, pendingPlan, setPendingGeneration }:
   );
 }
 
-function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, onCancel, onUsePlan, onStart, submitLabel = "Generate", busyLabel = "Sending to Publish" }: { initial: CreateContentInitial; persona?: PersonaProfile; personaAssets?: PersonaMediaAsset[]; onSubmit: (payload: Record<string, unknown>) => Promise<void>; onCancel?: () => void; onUsePlan?: () => void; onStart?: (generation: PendingGeneration) => void; submitLabel?: string; busyLabel?: string }) {
+function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, onCancel, onUsePlan, onStart, requiresPromptReview = false, submitLabel = "Generate", busyLabel = "Sending to Publish" }: { initial: CreateContentInitial; persona?: PersonaProfile; personaAssets?: PersonaMediaAsset[]; onSubmit: (payload: Record<string, unknown>) => Promise<void>; onCancel?: () => void; onUsePlan?: () => void; onStart?: (generation: PendingGeneration) => void; requiresPromptReview?: boolean; submitLabel?: string; busyLabel?: string }) {
   const initialKey = JSON.stringify([initial.sourceLabel, initial.sourceTitle, initial.sourceDescription, initial.prompt, initial.caption, initial.hashtags, initial.kind, initial.model, initial.duration, initial.aspectRatio, initial.platform]);
   const appliedInitialKey = useRef(initialKey);
   const [activeInitial, setActiveInitial] = useState<CreateContentInitial>(initial);
   const [formVersion, setFormVersion] = useState(0);
   const [kind, setKind] = useState<GenerationKind>(initial.kind);
-  const [model, setModel] = useState<string>(initial.model || generationModels[initial.kind][0][0]);
-  const [duration, setDuration] = useState(closestDuration(initial.duration || 8, durationOptionsForModel(initial.model || generationModels[initial.kind][0][0])));
+  const [preferredModel, setModel] = useState<string>(initial.model || "");
+  const [catalog, setCatalog] = useState<CreateModelCatalog | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState("");
+  const [modelRefresh, setModelRefresh] = useState(0);
+  const [preferredCopyModel, setCopyModel] = useState("");
+  const modelOptions = catalog?.models[kind] || [];
+  const model = modelOptions.find(item => item.id === preferredModel)?.id || modelOptions[0]?.id || "";
+  const writingOptions = catalog?.models.text || [];
+  const copyModel = kind === "text" ? model : writingOptions.find(item => item.id === preferredCopyModel)?.id || writingOptions[0]?.id || "";
+  useEffect(() => {
+    const controller = new AbortController();
+    setModelsLoading(true); setCatalogError("");
+    void fetch("/api/account/create-models", { cache: "no-store", signal: controller.signal }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not check models. Try refreshing.");
+      if (!controller.signal.aborted) setCatalog(result);
+    }).catch(error => {
+      if (!controller.signal.aborted) { setCatalog(null); setCatalogError(error instanceof Error ? error.message : "Could not check models. Try refreshing."); }
+    }).finally(() => { if (!controller.signal.aborted) setModelsLoading(false); });
+    return () => controller.abort();
+  }, [modelRefresh]);
+  const [duration, setDuration] = useState(closestDuration(initial.duration || 8, durationOptionsForModel(initial.model || "")));
   const [platform, setPlatform] = useState<Platform>(initial.platform || defaultPlatformForKind(initial.kind));
   const [usePersona, setUsePersona] = useState(true);
   const [aspectRatio, setAspectRatio] = useState(initial.aspectRatio || (initial.kind === "image" ? "4:5" : "9:16"));
@@ -1596,10 +1603,14 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   const [hashtagsMode, setHashtagsMode] = useState<"generated" | "user">("generated");
   const [captionInput, setCaptionInput] = useState("");
   const [hashtagsInput, setHashtagsInput] = useState("");
+  const needsCopy = captionMode === "generated" || hashtagsMode === "generated" || !captionInput.trim() || !hashtagsInput.trim();
+  const needsWriting = needsCopy || (requiresPromptReview && kind === "video");
+  const modelError = catalogError || (kind !== "text" ? catalog?.errors[kind] : needsCopy ? catalog?.errors.text : "") || (needsWriting ? catalog?.errors.text : "") || "";
+  const modelsReady = (kind === "text" && !needsCopy) || (!modelsLoading && Boolean(model) && (!needsWriting || Boolean(copyModel)));
   const [selectedPersonaAssetIds, setSelectedPersonaAssetIds] = useState<string[]>(() => personaAssets.map(asset => asset.id));
   const visualAssetsEnabled = kind === "video" || kind === "image";
   const resetFormFromInitial = (next: CreateContentInitial) => {
-    const nextModel = next.model || generationModels[next.kind][0][0];
+    const nextModel = next.model || "";
     setActiveInitial(next);
     setCaptionMode("generated"); setHashtagsMode("generated"); setCaptionInput(""); setHashtagsInput("");
     setKind(next.kind);
@@ -1617,7 +1628,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
     resetFormFromInitial(initial);
   }, [initial, initialKey]);
   const changeKind = (next: GenerationKind) => {
-    const nextModel = generationModels[next][0][0];
+    const nextModel = catalog?.models[next][0]?.id || "";
     setKind(next);
     setAspectRatio(next === "image" ? "4:5" : "9:16");
     setModel(nextModel);
@@ -1628,8 +1639,12 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
     setModel(next);
     setDuration(closestDuration(activeInitial.duration || duration || 8, durationOptionsForModel(next)));
   };
+  useEffect(() => {
+    if (model) setDuration(current => closestDuration(current, durationOptionsForModel(model)));
+  }, [model]);
   const submit = async (form: FormData) => {
     if (submitBusy.current) return;
+    if (!modelsReady) { setSubmitError(modelError || "Wait for available models, or refresh models to try again."); return; }
     submitBusy.current = true;
     setSubmitError("");
     setBusy(true);
@@ -1654,13 +1669,14 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
         captionMode,
         hashtags: hashtagsMode === "user" ? hashtagsInput : "",
         hashtagsMode,
+        publishingCopyModel: copyModel,
         aspectRatio: String(form.get("aspectRatio") || ""),
         variants: String(form.get("variants") || ""),
         tone: String(form.get("tone") || ""),
         length: String(form.get("length") || ""),
         assetReferences: cleanRefs,
         generationType: kind,
-        generationModel: model,
+        generationModel: kind === "text" && !needsCopy ? "user-input" : model,
         duration: kind === "video" ? duration : undefined
       });
     } catch (error) {
@@ -1679,6 +1695,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           {activeInitial.sourceLabel !== "Direct generation" && <div className="studio-source"><span>{activeInitial.sourceLabel}</span><b>{activeInitial.sourceTitle}</b></div>}
           <label className="studio-prompt-label">Generation prompt<textarea aria-label="Generation prompt" required name="prompt" defaultValue={activeInitial.prompt} placeholder="Describe your subject, the message and the style you want. For example: a warm, natural product demo showing how our coffee fits into a busy morning." /></label>
           <div className="studio-publishing-copy">
+            <div className="studio-writing-model"><label>{kind === "text" ? "Text model" : requiresPromptReview && kind === "video" ? "Writing model · prompt, caption & hashtags" : "Caption & hashtag model"}<select aria-label="Writing model" value={copyModel} disabled={modelsLoading || !writingOptions.length || !needsWriting} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking models…" : "No available models"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button type="button" onClick={() => { setCaptionMode("user"); setHashtagsMode("user"); }}>Use my own text</button></div>
             <div className="studio-copy-field">
               <div className="studio-copy-heading"><label htmlFor="creation-caption">Caption</label><div className="studio-copy-mode" role="group" aria-label="Caption source">{(["generated", "user"] as const).map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}>{mode === "generated" ? "Generated" : "User input"}</button>)}</div></div>
               <textarea id="creation-caption" aria-label="Caption" name="caption" disabled={captionMode === "generated"} value={captionMode === "user" ? captionInput : ""} onChange={event => setCaptionInput(event.target.value)} placeholder={captionMode === "generated" ? "Generated when you create content" : "Write your caption, or leave empty to generate"}/>
@@ -1696,7 +1713,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           <div className="studio-type-options" role="group" aria-label="Content type">{(["video","image","text"] as const).map(value => <button key={value} type="button" aria-pressed={kind === value} className={kind === value ? "on" : ""} onClick={() => changeKind(value)}>{value === "video" ? <Film size={32}/> : value === "image" ? <ImageIcon size={32}/> : <FileText size={32}/>}<span>{value === "text" ? "Text post" : value === "image" ? "Image" : "Video"}</span></button>)}</div>
           <fieldset className="studio-platform-options"><legend>Primary platform</legend><div>{Array.from(new Set([...platforms,"YouTube",platform])).map(value => <label key={value}><input type="radio" name="platform" value={value} checked={platform === value} onChange={() => setPlatform(value as Platform)}/><span><PlatformIcon platform={value}/>{value}</span></label>)}</div></fieldset>
           <div className="studio-output-controls">
-          <div className="studio-setting-pair"><label>Model<select aria-label="Generation model" value={model} onChange={event => changeModel(event.target.value)}>{generationModels[kind].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+          <div className="studio-setting-pair studio-model-selection"><label>Model<select aria-label="Generation model" value={model} disabled={modelsLoading || !modelOptions.length || (kind === "text" && !needsCopy)} onChange={event => changeModel(event.target.value)}>{!modelOptions.length && <option value="">{modelsLoading ? "Checking models…" : "No available models"}</option>}{modelOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button type="button" disabled={modelsLoading} onClick={() => setModelRefresh(value => value + 1)} aria-label="Refresh models"><RefreshCcw size={14}/></button></div>
           <div className="studio-format-options">
             {kind === "video" && <div className="studio-duration">
               <div className="studio-duration-heading"><label htmlFor="creation-duration">Duration</label><output htmlFor="creation-duration">{duration} s</output></div>
@@ -1708,7 +1725,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
             {kind === "text" && <><label>Tone<select aria-label="Tone" name="tone" value={tone} onChange={event => setTone(event.target.value)}>{["Practical founder-led","Educational","Contrarian","Executive concise"].map(value => <option key={value}>{value}</option>)}</select></label><label>Length<select aria-label="Length" name="length" value={length} onChange={event => setLength(event.target.value)}>{["Short","Medium","Long"].map(value => <option key={value}>{value}</option>)}</select></label></>}
           </div>
           </div>
-          <p className="studio-model-cost">{generationModels[kind].find(([value]) => value === model)?.[2]}</p>
+          <div className="studio-model-availability"><span role="status">{modelsLoading ? "Checking available models…" : kind === "text" && !needsCopy ? "Using your text. No writing model needed." : "Available models supported by this workflow"}</span></div>
         </section>
         <section className="create-card studio-persona-panel" aria-label="Persona for this content">
           <div className="studio-persona-heading"><div className="studio-section-heading"><span className="studio-step">3</span><div><h2>Persona</h2><p>{persona?.displayName || "Saved persona"}</p></div></div><button type="button" className="studio-switch" role="switch" aria-label="Use Persona" aria-checked={usePersona} onClick={() => setUsePersona(current => !current)}><span className="studio-switch-track" aria-hidden="true"/><span>{usePersona ? "On" : "Off"}</span></button></div>
@@ -1735,8 +1752,8 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           </section>
         </section>
         <footer className="studio-submit-bar">
-          <div><span className="studio-output-summary"><PlatformIcon platform={platform}/>{platform} · {kind === "text" ? "Text post" : kind === "image" ? "Image" : "Video"}{kind !== "text" && ` · ${aspectRatio}`}{kind === "video" && ` · ${duration}s`}</span>{submitError && <p className="provider-error" role="alert">{submitError}</p>}</div>
-          <div className="row-actions">{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}<button type="submit" className="primary" disabled={busy}><Wand2 size={18}/>{busy ? <AnimatedDots label={busyLabel}/> : submitLabel}</button></div>
+          <div><span className="studio-output-summary"><PlatformIcon platform={platform}/>{platform} · {kind === "text" ? "Text post" : kind === "image" ? "Image" : "Video"}{kind !== "text" && ` · ${aspectRatio}`}{kind === "video" && ` · ${duration}s`}</span>{(submitError || modelError) && <p className="provider-error" role="alert">{submitError || modelError}</p>}</div>
+          <div className="row-actions">{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}<button type="submit" className="primary" disabled={busy || !modelsReady}><Wand2 size={18}/>{busy ? <AnimatedDots label={busyLabel}/> : submitLabel}</button></div>
         </footer>
       </div></fieldset>
 
@@ -1908,7 +1925,7 @@ function ResearchContentComposer({ initial, persona, personaAssets, run, onClose
           </div>
         )}
         <div hidden={Boolean(promptReview)}>
-          <CreateContentModule initial={initial} persona={persona} personaAssets={personaAssets} onCancel={onClose} submitLabel="Generate" busyLabel={initial.kind === "video" ? "Preparing your prompt" : "Sending to Publish"} onSubmit={prepareGeneration} />
+          <CreateContentModule requiresPromptReview initial={initial} persona={persona} personaAssets={personaAssets} onCancel={onClose} submitLabel="Generate" busyLabel={initial.kind === "video" ? "Preparing your prompt" : "Sending to Publish"} onSubmit={prepareGeneration} />
         </div>
       </section>
     </div>

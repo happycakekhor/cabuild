@@ -12,6 +12,13 @@
 .app-shell .normal-workspace-frame .quick-create.creation-studio .creation-fields > .studio-persona-panel { grid-column:2; grid-row:2; gap:12px; }
 .studio-publishing-copy { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .studio-copy-field { display:grid; gap:8px; }
+.studio-writing-model { display:flex; align-items:flex-end; gap:10px; min-width:0; }
+.studio-writing-model > label { flex:1; }
+.app-shell .quick-create .studio-writing-model > button { min-height:44px; padding:8px 12px; font-size:.8125rem; }
+.studio-model-availability { margin:-9px 0 -3px; color:var(--creator-muted); font-size:11px; line-height:1.4; }
+.studio-model-selection { display:flex; align-items:flex-end; gap:8px; }
+.studio-model-selection > label { flex:1; }
+.app-shell .quick-create .studio-model-selection button { min-width:44px; min-height:44px; padding:8px; }
 .studio-copy-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
 .studio-copy-mode { display:flex; gap:4px; background:#f0f3eb; padding:3px; border-radius:9px; }
 .app-shell .quick-create .studio-copy-mode button { min-height:44px; padding:6px 10px; font-size:.8125rem; border:1px solid transparent; background:transparent; }
@@ -53,6 +60,8 @@
 .app-shell .quick-create .studio-model-cost { margin:-9px 0 -3px; color:var(--creator-muted); font-size:11px; line-height:1.4; }
 .studio-output-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:start; }
 .studio-output-controls > :is(.studio-setting-pair,.studio-format-options) { display:contents; }
+.studio-output-controls > .studio-model-selection { display:flex; align-items:flex-end; gap:8px; }
+.app-shell .quick-create .studio-model-selection > button { flex:none; width:44px; }
 .studio-persona-heading,.studio-assets-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .studio-persona-heading > .studio-section-heading { min-width:0; }
 .studio-persona-heading p { overflow-wrap:anywhere; }
