@@ -1596,10 +1596,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   const [hashtagsMode, setHashtagsMode] = useState<"generated" | "user">("generated");
   const [captionInput, setCaptionInput] = useState("");
   const [hashtagsInput, setHashtagsInput] = useState("");
-  const [referencesOpen, setReferencesOpen] = useState(false);
-  const [assetRefs, setAssetRefs] = useState<AssetReference[]>([]);
   const [selectedPersonaAssetIds, setSelectedPersonaAssetIds] = useState<string[]>(() => personaAssets.map(asset => asset.id));
-  const assetRefsRef = useRef<AssetReference[]>([]);
   const visualAssetsEnabled = kind === "video" || kind === "image";
   const resetFormFromInitial = (next: CreateContentInitial) => {
     const nextModel = next.model || generationModels[next.kind][0][0];
@@ -1613,20 +1610,12 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
     setFormVersion((value) => value + 1);
   };
   useEffect(() => {
-    assetRefsRef.current = assetRefs;
-  }, [assetRefs]);
-  useEffect(() => {
     // The state already contains the initial values. Preserve edits through mount
     // effects and background refreshes that recreate an equivalent source object.
     if (appliedInitialKey.current === initialKey) return;
     appliedInitialKey.current = initialKey;
     resetFormFromInitial(initial);
   }, [initial, initialKey]);
-  useEffect(() => {
-    return () => {
-      assetRefsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
-    };
-  }, []);
   const changeKind = (next: GenerationKind) => {
     const nextModel = generationModels[next][0][0];
     setKind(next);
@@ -1639,18 +1628,6 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
     setModel(next);
     setDuration(closestDuration(activeInitial.duration || duration || 8, durationOptionsForModel(next)));
   };
-  const updateAssetRef = (role: AssetReference["role"], file?: File | null) => {
-    setAssetRefs((current) => {
-      const existing = current.find((item) => item.role === role);
-      if (existing) URL.revokeObjectURL(existing.previewUrl);
-      const rest = current.filter((item) => item.role !== role);
-      return file?.name ? [...rest, { role, fileName: file.name, previewUrl: URL.createObjectURL(file), file }] : rest;
-    });
-  };
-  const selectPersonaAssets = (role: AssetReference["role"], ids: string[]) => {
-    updateAssetRef(role, null);
-    setSelectedPersonaAssetIds(current => [...current.filter(id => !personaAssets.some(asset => asset.id === id && asset.role === role)), ...ids]);
-  };
   const submit = async (form: FormData) => {
     if (submitBusy.current) return;
     submitBusy.current = true;
@@ -1660,13 +1637,13 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
       const selectedPlatform = String(form.get("platform") || platform || defaultPlatformForKind(kind));
       onStart?.({
         title: activeInitial.sourceTitle,
-        description: visualAssetsEnabled && (assetRefs.length || (usePersona && selectedPersonaAssetIds.length)) ? "Preparing selected references and provider generation." : "Preparing provider generation.",
+        description: visualAssetsEnabled && (usePersona && selectedPersonaAssetIds.length) ? "Preparing selected references and provider generation." : "Preparing provider generation.",
         kind,
         model,
         startedAt: Date.now()
       });
       const personaRefs = personaAssets.filter((asset) => usePersona && selectedPersonaAssetIds.includes(asset.id) && (kind === "video" || asset.role !== "audio")).map(personaAssetToReference);
-      const cleanRefs = visualAssetsEnabled ? [...personaRefs, ...await uploadAssetReferences(assetRefs.filter(asset => kind === "video" || asset.role !== "audio"))] : [];
+      const cleanRefs = visualAssetsEnabled ? personaRefs : [];
       const promptWithDuration = withSelectedVideoDuration(String(form.get("prompt") || ""), kind, duration);
       const prompt = enrichPromptForSocialConversion(promptWithDuration, kind, cleanRefs);
       await onSubmit({
@@ -1693,7 +1670,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
       setBusy(false);
     }
   };
-  const referenceCount = visualAssetsEnabled ? assetRefs.filter(asset => kind === "video" || asset.role !== "audio").length + personaAssets.filter(asset => usePersona && selectedPersonaAssetIds.includes(asset.id) && (kind === "video" || asset.role !== "audio")).length : 0;
+  const durationOptions = durationOptionsForModel(model);
   return (
     <form key={formVersion} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }} className="generation-form create-generation-form creation-studio quick-create">
       <fieldset className="creation-controls" disabled={busy}><div className="creation-fields">
@@ -1717,10 +1694,11 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
         <section className="create-card studio-settings-panel">
           <div className="studio-section-heading"><span className="studio-step">2</span><div><h2>Choose your output</h2><p>Ready-to-use defaults. Adjust if needed.</p></div></div>
           <div className="studio-type-options" role="group" aria-label="Content type">{(["video","image","text"] as const).map(value => <button key={value} type="button" aria-pressed={kind === value} className={kind === value ? "on" : ""} onClick={() => changeKind(value)}>{value === "video" ? <Film size={18}/> : value === "image" ? <ImageIcon size={18}/> : <FileText size={18}/>}<span>{value === "text" ? "Text post" : value === "image" ? "Image" : "Video"}</span></button>)}</div>
+          <fieldset className="studio-platform-options"><legend>Primary platform</legend><div>{Array.from(new Set([...platforms,"YouTube",platform])).map(value => <label key={value}><input type="radio" name="platform" value={value} checked={platform === value} onChange={() => setPlatform(value as Platform)}/><span><PlatformIcon platform={value}/>{value}</span></label>)}</div></fieldset>
           <div className="studio-output-controls">
-          <div className="studio-setting-pair"><label>Primary platform<select aria-label="Primary platform" name="platform" value={platform} onChange={event => setPlatform(event.target.value as Platform)}>{Array.from(new Set([...platforms,"YouTube",platform])).map(value => <option key={value}>{value}</option>)}</select></label><label>Model<select aria-label="Generation model" value={model} onChange={event => changeModel(event.target.value)}>{generationModels[kind].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+          <div className="studio-setting-pair"><label>Model<select aria-label="Generation model" value={model} onChange={event => changeModel(event.target.value)}>{generationModels[kind].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
           <div className="studio-format-options">
-            {kind === "video" && <label>Duration<select aria-label="Duration" name="duration" value={model === "veo-fast" ? "8" : duration} onChange={event => setDuration(event.target.value)}>{durationOptionsForModel(model).map(value => <option key={value} value={value}>{value} seconds</option>)}</select></label>}
+            {kind === "video" && <div className="studio-duration"><div className="studio-duration-heading"><label htmlFor="creation-duration">Duration</label><output htmlFor="creation-duration">{duration} s</output></div>{durationOptions.length > 1 ? <><input id="creation-duration" type="range" aria-label="Duration" aria-valuetext={`${duration} seconds`} name="duration" min={durationOptions[0]} max={durationOptions[durationOptions.length - 1]} step={1} value={duration} onChange={event => setDuration(event.target.value)}/><div className="studio-duration-limits" aria-hidden="true"><span>{durationOptions[0]} s</span><span>{durationOptions[durationOptions.length - 1]} s</span></div></> : <><input id="creation-duration" type="hidden" name="duration" value={duration}/><p className="studio-duration-fixed"><Clock3 size={16}/>Fixed by this model</p></>}</div>}
             {kind !== "text" && <label>Aspect ratio<select aria-label="Aspect ratio" name="aspectRatio" value={aspectRatio} onChange={event => setAspectRatio(event.target.value)}>{(kind === "video" ? ["9:16","16:9"] : ["1:1","4:5","16:9","9:16"]).map(value => <option key={value}>{value}</option>)}</select></label>}
             {kind === "image" && <label>Variants<select aria-label="Variants" name="variants" value={variants} onChange={event => setVariants(event.target.value)}>{["1","2","3","4"].map(value => <option key={value}>{value}</option>)}</select></label>}
             {kind === "text" && <><label>Tone<select aria-label="Tone" name="tone" value={tone} onChange={event => setTone(event.target.value)}>{["Practical founder-led","Educational","Contrarian","Executive concise"].map(value => <option key={value}>{value}</option>)}</select></label><label>Length<select aria-label="Length" name="length" value={length} onChange={event => setLength(event.target.value)}>{["Short","Medium","Long"].map(value => <option key={value}>{value}</option>)}</select></label></>}
@@ -1731,8 +1709,8 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
         <section className="create-card studio-persona-panel" aria-label="Persona for this content">
           <div className="studio-persona-heading"><div className="studio-section-heading"><span className="studio-step">3</span><div><h2>Persona</h2><p>{persona?.displayName || "Saved persona"}</p></div></div><button type="button" className="studio-switch" role="switch" aria-label="Use Persona" aria-checked={usePersona} onClick={() => setUsePersona(current => !current)}><span className="studio-switch-track" aria-hidden="true"/><span>{usePersona ? "On" : "Off"}</span></button></div>
           <section className="studio-persona-assets" aria-label="Persona assets">
-            <div className="studio-assets-heading"><h3>Assets <small>Optional</small></h3>{visualAssetsEnabled && <button type="button" className="studio-references" onClick={() => setReferencesOpen(true)}><Plus size={16}/>References{referenceCount > 0 && <span className="studio-count">{referenceCount}</span>}</button>}</div>
-            <p>{!usePersona ? "Turn on Persona to use your saved assets. Your selections are kept." : !visualAssetsEnabled ? "Text posts use your voice and audience. Assets are used for images and videos." : "Choose the references to include. Empty slots are unavailable."}</p>
+            <div className="studio-assets-heading"><h3>Assets <small>Optional</small></h3></div>
+            <p>{!usePersona ? "Turn on Persona to use your saved assets. Your selections are kept." : !visualAssetsEnabled ? "Text posts use your voice and audience. Assets are used for images and videos." : "Select a tile to include it. Empty slots are unavailable."}</p>
             <div className="studio-persona-columns">{([
               {role:"logo",title:"Logo",icon:Sparkles}, {role:"product photo",title:"Product photos",icon:ImageIcon},
               {role:"avatar/persona",title:"Person / avatar",icon:UserRound}, {role:"audio",title:"Audio",icon:Mic}
@@ -1742,16 +1720,13 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
                 const index = personaAssets.findIndex(item => item.id === asset.id);
                 const available = usePersona && visualAssetsEnabled && (kind === "video" || asset.role !== "audio");
                 const selected = selectedPersonaAssetIds.includes(asset.id);
-                return <div className="studio-persona-asset" key={asset.id}>
+                return <button type="button" className="studio-persona-asset" key={asset.id} role="switch" aria-label={`Use asset ${index + 1}: ${asset.label || asset.fileName || asset.role}`} aria-checked={available && selected} disabled={!available} onClick={() => setSelectedPersonaAssetIds(current => selected ? current.filter(id => id !== asset.id) : [...current, asset.id])}>
+                  <span className="studio-asset-check" aria-hidden="true">{available && selected && <Check size={14}/>}</span>
                   {asset.role === "audio" ? <span className="studio-asset-icon"><Mic size={28}/></span> : <img src={asset.url} alt=""/>}
                   <b>{asset.label || asset.fileName || `Asset ${index + 1}`}</b>
-                  {asset.role === "audio" && kind === "image" && <small>Video only</small>}
-                  <button type="button" className="studio-switch" role="switch" aria-label={`Use asset ${index + 1}: ${asset.label || asset.fileName || asset.role}`} aria-checked={available && selected} disabled={!available} onClick={() => {
-                    if (!selected) updateAssetRef(asset.role, null);
-                    setSelectedPersonaAssetIds(current => selected ? current.filter(id => id !== asset.id) : [...current, asset.id]);
-                  }}><span className="studio-switch-track" aria-hidden="true"/><span>{available && selected ? "On" : "Off"}</span></button>
-                </div>;
-              }) : <div className="studio-persona-asset is-empty"><span className="studio-asset-icon"><Icon size={28}/></span><b>Not uploaded</b><button type="button" className="studio-switch" role="switch" aria-label={`Use ${title}: not uploaded`} aria-checked={false} disabled><span className="studio-switch-track" aria-hidden="true"/><span>Off</span></button></div>}</section>;
+                  <small>{asset.role === "audio" && kind === "image" ? "Video only" : available && selected ? "Selected" : "Not selected"}</small>
+                </button>;
+              }) : <button type="button" className="studio-persona-asset is-empty" role="switch" aria-label={`Use ${title}: not uploaded`} aria-checked={false} disabled><span className="studio-asset-icon"><Icon size={28}/></span><b>Not uploaded</b><small>Unavailable</small></button>}</section>;
             })}</div>
           </section>
         </section>
@@ -1760,7 +1735,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           <div className="row-actions">{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}<button type="submit" className="primary" disabled={busy}><Wand2 size={18}/>{busy ? <AnimatedDots label={busyLabel}/> : submitLabel}</button></div>
         </footer>
       </div></fieldset>
-      {referencesOpen && <ContentDialog title="Reference assets" onClose={() => setReferencesOpen(false)}><CreationAssets personaAssets={personaAssets} selectedIds={selectedPersonaAssetIds} uploads={assetRefs} usePersona={usePersona} video={kind === "video"} onSelect={selectPersonaAssets} onClear={role => selectPersonaAssets(role,[])} onUpload={(role,file) => {setSelectedPersonaAssetIds(current => current.filter(id => !personaAssets.some(asset => asset.id === id && asset.role === role)));updateAssetRef(role,file);}}/><div className="dialog-actions"><button type="button" className="primary" onClick={() => setReferencesOpen(false)}>Done</button></div></ContentDialog>}
+
     </form>
   );
 }

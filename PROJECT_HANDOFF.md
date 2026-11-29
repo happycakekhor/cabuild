@@ -1,4 +1,10 @@
 # CABuild Project Handoff
+## 2026-11-29 — Compact Persona tiles and direct duration controls
+
+- Create Content Persona is approximately30% shorter for the standard four-asset1920x1080 layout. Each media tile is now the entire keyboard-operable switch, with selected border/fill/checkmark and explicit state text. Empty slots remain disabled; category columns, type restrictions, master switch and selected subsets persist. Removed References and its one-off-upload dialog/state from this module at the user's request; standalone Persona and Automation uploads are unchanged.
+- Primary platform uses visible native radio choices with existing local SVG logos and names. Seedance duration uses a native one-second-step4–15s slider with exact value and endpoint labels. Veo displays its fixed8s directly. Model changes still normalize duration, and request/provider behavior is unchanged.
+- Research and rationale: docs/design/create-content-controls-2026-11-29.md. UI/UX Pro Max compact-control semantics and focus guidance applied. Extended fixture UAT checks compact height, whole-tile selection, disabled slots, platform logos/radio selection, slider keyboard bounds and retained copy/source/queue flows. Release evidence is in the persistent project log.
+
 ## 2026-11-28 — Full-screen creation and Persona asset columns
 
 - Prioritized the user-selected 1920 x 1080 desktop at 100%: equal-width composition columns, section 1 spanning the combined height of sections 2 and 3, larger prompt/copy areas, and a footer filling the available screen. Output controls share one compact row. Normal page growth preserves access on shorter screens, unusually long libraries and larger zoom; native browser zoom remains enabled.
