@@ -28,7 +28,7 @@ export default function ContentOutputCard({ item, asset, brief, onOpen }: {
       {item.status === "failed" && <small>Generation failed. Open for details.</small>}
     </div>
     <footer className="content-output-footer"><span className="content-type-label"><TypeIcon size={16} aria-hidden="true" />{content.type}</span>
-      <div className="content-output-actions">{content.url && <a className="icon-btn" href={`/api/assets/${item.assetId}/download`} aria-label={`Download ${content.type.toLowerCase()}`} title={`Download ${content.type.toLowerCase()}`}><Download size={19} aria-hidden="true" /></a>}</div>
+      <div className="content-output-actions">{content.url && <a className="icon-btn" href={`/api/assets/${item.assetId}/download${content.type === "Text post" ? `?contentId=${encodeURIComponent(item.id)}` : ""}`} aria-label={`Download ${content.type.toLowerCase()}`} title={`Download ${content.type.toLowerCase()}`}><Download size={19} aria-hidden="true" /></a>}</div>
     </footer>
     </div>
   </article>;

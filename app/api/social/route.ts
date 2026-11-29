@@ -74,7 +74,9 @@ async function debugLog(workspaceId: string, entry: { action: string; label: str
 }
 
 function publishDescription(item: PublishItem, asset?: Asset) {
-  return [item.caption, ...(item.hashtags || [])].filter(Boolean).join("\n\n") || asset?.prompt || item.prompt || item.title;
+  const copy = [item.caption, ...(item.hashtags || [])].filter(Boolean).join("\n\n");
+  if (item.copyRevision && !copy.trim()) throw new Error("Add a caption or hashtag before publishing this content.");
+  return copy || asset?.prompt || item.prompt || item.title;
 }
 
 async function sendToUploadPost(item: PublishItem, asset?: Asset) {
@@ -110,7 +112,7 @@ async function autoPublishReadySourceWatcherItems(workspaceId: string, action: s
 
   const results = [];
   for (const candidate of candidates) {
-    const claimed=await mutateDb(db=>{const row=db.publishQueue.find(item=>item.id===candidate.item.id&&item.workspaceId===workspaceId);if(!row||row.publishingStartedAt||row.status==="published"||row.approvalStatus==="pending"||row.approvalStatus==="rejected")return false;row.publishingStartedAt=new Date().toISOString();return true;});
+    const claimed=await mutateDb(db=>{const row=db.publishQueue.find(item=>item.id===candidate.item.id&&item.workspaceId===workspaceId);if(!row||row.publishingStartedAt||row.status==="published"||row.approvalStatus==="pending"||row.approvalStatus==="rejected")return false;if(row.copyRevision && ![row.caption,...(row.hashtags||[])].filter(Boolean).join(" ").trim())return false;row.publishingStartedAt=new Date().toISOString();return true;});
     if(!claimed)continue;
     await debugLog(workspaceId, {
       action,
@@ -1719,6 +1721,7 @@ export async function POST(req: Request) {
       if(item.publishingStartedAt)return {error:"Publishing has already been submitted. Check Logs for its result before trying again.",status:409};
       if(item.approvalStatus==="pending"||item.approvalStatus==="rejected"||(policy==="generate-and-wait"&&item.approvalStatus!=="approved"))return {error:"Approve this content before publishing.",status:409};
       if(item.status==="generating"||item.status==="failed"||((item.generationType==="video"||item.generationType==="image")&&(!asset?.assetUrl||asset.status!=="ready")))return {error:"Wait for successful generation before publishing.",status:409};
+      if(item.copyRevision && ![item.caption,...(item.hashtags||[])].filter(Boolean).join(" ").trim())return {error:"Add a caption or hashtag before publishing this content.",status:400};
       item.publishingStartedAt=new Date().toISOString();
       return null;
     });

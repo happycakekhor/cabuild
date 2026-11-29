@@ -6,7 +6,7 @@ export function contentPresentation(item: PublishItem, asset?: Asset, brief?: Br
   const image = !video && (item.generationType === "image" || asset?.type === "image" || asset?.type === "carousel");
   const type = video ? "Video" : image ? "Image" : "Text post";
   const settings = { ...asset?.generationSettings, ...item.generationSettings };
-  const caption = item.caption?.trim() || brief?.caption?.trim() || "";
+  const caption = item.copyRevision ? item.caption?.trim() || "" : item.caption?.trim() || brief?.caption?.trim() || "";
   const description = brief?.description?.trim() || (typeof settings.description === "string" ? settings.description.trim() : "");
   const copy = caption || description;
   const firstLine = copy.split(/\n/)[0];

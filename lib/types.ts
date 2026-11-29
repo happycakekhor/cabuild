@@ -270,6 +270,8 @@ export type PublishItem = {
   approvalStatus?: "pending" | "approved" | "rejected";
   approvedAt?: string;
   publishingStartedAt?: string;
+  copyRevision?: number;
+  copyUpdatedAt?: string;
 };
 
 export type AutomationRule = {

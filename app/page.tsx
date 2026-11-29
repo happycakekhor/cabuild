@@ -55,7 +55,7 @@ import AnalyticsPanel from "@/components/analytics-panel";
 import ContentDialog from "@/components/content-dialog";
 import ChoiceButtons, { AspectRatioIcon } from "@/components/choice-buttons";
 import PlatformIcon from "@/components/platform-icon";
-import ContentInfo from "@/components/content-info";
+import ContentInfo, { type ContentCopyDraft } from "@/components/content-info";
 import CreatorFilterSelect from "@/components/creator-filter-select";
 import ContentOutputCard from "@/components/content-output-card";
 import { contentPresentation } from "@/lib/content-presentation";
@@ -331,7 +331,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [personaEditing, setPersonaEditing] = useState(false);
   const [settingsEditing, setSettingsEditing] = useState(false);
-  const { confirmLeave, shouldWarn, open: leaveDialogOpen, answerLeave } = useLeaveWarning(personaEditing || settingsEditing);
+  const [contentCopyEditing, setContentCopyEditing] = useState(false);
+  const { confirmLeave, shouldWarn, open: leaveDialogOpen, answerLeave } = useLeaveWarning(personaEditing || settingsEditing || contentCopyEditing);
   const historyIndex = useRef(0);
   const restoringHistory = useRef(false);
   const pendingHistoryTarget = useRef<number | null>(null);
@@ -368,7 +369,18 @@ export default function Home() {
       router.replace("/login");
       return;
     }
-    setData(await res.json());
+    const snapshot = await res.json() as AppData;
+    setData(current => {
+      if (!current || current.workspace.id !== snapshot.workspace.id) return snapshot;
+      // A poll started before Save must not restore older publishing copy.
+      return { ...snapshot, publishQueue: snapshot.publishQueue.map(item => {
+        const saved = current.publishQueue.find(row => row.id === item.id);
+        if (!saved || (saved.copyRevision || 0) <= (item.copyRevision || 0)) return item;
+        return { ...item, caption: saved.caption, hashtags: saved.hashtags, copyRevision: saved.copyRevision, copyUpdatedAt: saved.copyUpdatedAt,
+          approvalStatus: saved.approvalStatus, approvedAt: saved.approvedAt,
+          ...(saved.assetUrl?.startsWith("data:text/plain") ? { assetUrl: saved.assetUrl } : {}) };
+      }) };
+    });
     setLoading(false);
     fetch("/api/integrations", { cache: "no-store" })
       .then((health) => (health.ok ? health.json() : null))
@@ -433,6 +445,14 @@ export default function Home() {
     if (hasNewQueueItem) setPendingGeneration(null);
   }, [data?.publishQueue, data?.assets, pendingGeneration]);
 
+  async function saveContentCopy(id: string, draft: ContentCopyDraft): Promise<PublishItem> {
+    const response = await fetch(`/api/contents/${encodeURIComponent(id)}/copy`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) });
+    const result = await response.json();
+    if (result.item) setData(current => current ? { ...current, publishQueue: current.publishQueue.map(item => item.id === id ? result.item : item) } : current);
+    if (!response.ok) throw new Error(result.error || "Could not save. Your edits are still here.");
+    return result.item;
+  }
+
   async function run(action: string, payload: Record<string, unknown> = {}, message = "Updated") {
     try {
       const result = await post(action, payload);
@@ -485,7 +505,7 @@ export default function Home() {
                   <CreatorPageHeader title="Create Content" art="create"><button type="button" onClick={() => navigateScreen("publish")}><ArrowLeft size={17}/>Back to My Contents</button></CreatorPageHeader>
                   {composerMounted && <CreateContentPanel key={createSourceId || "direct"} sourceId={createSourceId} data={data} run={run} onClose={() => navigateScreen("publish")} onComplete={() => {setComposerMounted(false);setCreateSourceId(null);setGenerationVersion(version=>version+1);void navigateScreen("publish");}} setPendingGeneration={setPendingGeneration} />}
                 </div>
-                <div hidden={screen !== "publish"}><PublishPanel data={data} run={run} pendingGeneration={pendingGeneration} generationVersion={generationVersion} onCreate={() => navigateScreen("create", composerMounted ? createSourceId || undefined : undefined)} /></div>
+                <div hidden={screen !== "publish"}><PublishPanel active={screen === "publish"} onEditingChange={setContentCopyEditing} data={data} run={run} onSaveCopy={saveContentCopy} pendingGeneration={pendingGeneration} generationVersion={generationVersion} onCreate={() => navigateScreen("create", composerMounted ? createSourceId || undefined : undefined)} /></div>
               </div>}
               {screen === "drama" && <DramaWorkspacePanel src="/drama-studio" title="Drama Studio" refresh={refresh} />}
               {screen === "asset-library" && <DramaWorkspacePanel src="/drama-studio/assets" title="Asset Library" refresh={refresh} />}
@@ -1993,7 +2013,7 @@ function DramaWorkspacePanel({ src, title, refresh }: { src: string; title: stri
   );
 }
 
-function PublishPanel({ data, run, pendingGeneration, onCreate, generationVersion }: { generationVersion: number; data: AppData; run: (a: string, p?: Record<string, unknown>, m?: string) => Promise<void>; pendingGeneration: PendingGeneration | null; onCreate: () => void }) {
+function PublishPanel({ data, run, pendingGeneration, onCreate, generationVersion, onSaveCopy, onEditingChange, active }: { active: boolean; onEditingChange: (editing: boolean) => void; onSaveCopy: (id: string, draft: ContentCopyDraft) => Promise<PublishItem>; generationVersion: number; data: AppData; run: (a: string, p?: Record<string, unknown>, m?: string) => Promise<void>; pendingGeneration: PendingGeneration | null; onCreate: () => void }) {
   const [layout, setLayout] = useState<"grid" | "rows">("grid");
   const layoutKey = `cabuild:content-layout:${data.workspace.id}`;
   useEffect(() => {
@@ -2010,6 +2030,7 @@ function PublishPanel({ data, run, pendingGeneration, onCreate, generationVersio
   const [sort, setSort] = useState("newest");
   useEffect(() => { if (generationVersion) { setSearch("");setTypeFilter("all");setStatusFilter("all");setSort("newest"); } }, [generationVersion]);
   const [infoId, setInfoId] = useState<string | null>(null);
+  useEffect(() => { if (!active) setInfoId(null); }, [active]);
   const [generationNotice, setGenerationNotice] = useState("");
   const notifiedRef = useRef<Set<string>>(new Set());
   const runRef = useRef(run);
@@ -2084,7 +2105,7 @@ function PublishPanel({ data, run, pendingGeneration, onCreate, generationVersio
   return (
     <div className="publish-page">
 
-      {infoItem && <ContentInfo item={infoItem} asset={data.assets.find(asset => asset.id === infoItem.assetId)} brief={data.briefs.find(brief => brief.id === data.assets.find(asset => asset.id === infoItem.assetId)?.briefId)} onClose={() => setInfoId(null)} />}
+      {infoItem && <ContentInfo key={infoItem.id} onEditingChange={onEditingChange} onSaveCopy={onSaveCopy} item={infoItem} asset={data.assets.find(asset => asset.id === infoItem.assetId)} brief={data.briefs.find(brief => brief.id === data.assets.find(asset => asset.id === infoItem.assetId)?.briefId)} onClose={() => setInfoId(null)} />}
       <CreatorPageHeader title="My Contents" art="library"><button id="content-editor-toggle" type="button" className="primary" onClick={onCreate}><Plus size={17}/>Create Content</button></CreatorPageHeader>
       {generationNotice && <div className="generation-notice">{generationNotice}</div>}
       <section id="content-library" tabIndex={-1} className="content-library-filters" aria-label="Filter and sort contents">

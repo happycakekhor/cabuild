@@ -183,7 +183,9 @@ function sourceWatcherPrompt(input: { watcher: AutomationSourceWatcher; candidat
 }
 
 function publishDescription(item: PublishItem, asset?: Asset) {
-  return [item.caption, ...(item.hashtags || [])].filter(Boolean).join("\n\n") || asset?.prompt || item.prompt || item.title;
+  const copy = [item.caption, ...(item.hashtags || [])].filter(Boolean).join("\n\n");
+  if (item.copyRevision && !copy.trim()) throw new Error("Add a caption or hashtag before publishing this content.");
+  return copy || asset?.prompt || item.prompt || item.title;
 }
 
 async function sendToUploadPost(item: PublishItem, asset?: Asset) {
@@ -203,7 +205,7 @@ async function log(workspaceId: string, entry: { action: string; label: string; 
 }
 
 async function autoPublishItem(workspaceId: string, item: PublishItem, asset?: Asset) {
-  const claimed=await mutateDb(db=>{const row=db.publishQueue.find(entry=>entry.id===item.id&&entry.workspaceId===workspaceId);if(!row||row.status==="published"||row.publishingStartedAt||row.approvalStatus==="pending"||row.approvalStatus==="rejected")return false;row.publishingStartedAt=new Date().toISOString();return true;});
+  const claimed=await mutateDb(db=>{const row=db.publishQueue.find(entry=>entry.id===item.id&&entry.workspaceId===workspaceId);if(!row||row.status==="published"||row.publishingStartedAt||row.approvalStatus==="pending"||row.approvalStatus==="rejected")return false;if(row.copyRevision && ![row.caption,...(row.hashtags||[])].filter(Boolean).join(" ").trim())return false;row.publishingStartedAt=new Date().toISOString();return true;});
   if(!claimed)return;
   try {
   await log(workspaceId, { action: "automationRunDue", label: `Automation publishing to Upload-Post: ${item.title}`, status: "started", provider: "upload-post", prompt: publishDescription(item, asset), details: { publishId: item.id, platform: item.platform, generationType: item.generationType } });
