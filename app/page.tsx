@@ -3,6 +3,7 @@ import StatusToast, { useStatusToast } from "@/components/status-toast";
 import KieModelBalances from "@/components/kie-model-balances";
 import { BRIEF_MODELS, type BriefModelId } from "@/lib/kie-models";
 import type { CreateModelCatalog } from "@/lib/create-models";
+import { createContentDraftKey, readCreateContentDraft, writeCreateContentDraft, clearCreateContentDraft } from "@/lib/create-content-draft";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -258,7 +259,7 @@ function withSelectedVideoDuration(prompt: string, kind: GenerationKind, duratio
 function createInitialFromResearchResult(item: CompetitorResult, templates: PromptTemplates, persona?: PersonaProfile): CreateContentInitial {
   const kind = researchResultKind(item);
   const sourceMediaUrl = item.mediaUrl || item.thumbnailUrl || item.url;
-  const model = kind === "image" ? "gpt-image-2" : kind === "text" ? "gemini-3.5-flash" : "veo-fast";
+  const model = kind === "image" ? "gpt-image-2" : kind === "text" ? "gemini-3.5-flash" : "seedance-2.0";
   const duration = kind === "video" ? closestDuration(item.duration || 8, durationOptionsForModel(model)) : undefined;
   const template = kind === "image" ? templates.researchImageRecreate : kind === "text" ? templates.researchTextRecreate : templates.researchVideoRecreate;
   const personaContext = buildPersonaContext(persona);
@@ -503,7 +504,7 @@ export default function Home() {
               {(screen === "create" || screen === "publish") && <div className="content-workspace">
                 <div className="create-route" hidden={screen !== "create"}>
                   <CreatorPageHeader title="Create Content" art="create"><button type="button" onClick={() => navigateScreen("publish")}><ArrowLeft size={17}/>Back to My Contents</button></CreatorPageHeader>
-                  {composerMounted && <CreateContentPanel key={createSourceId || "direct"} sourceId={createSourceId} data={data} run={run} onClose={() => navigateScreen("publish")} onComplete={() => {setComposerMounted(false);setCreateSourceId(null);setGenerationVersion(version=>version+1);void navigateScreen("publish");}} setPendingGeneration={setPendingGeneration} />}
+                  {composerMounted && <CreateContentPanel key={`${data.user.id}:${data.workspace.id}:${createSourceId || "direct"}`} sourceId={createSourceId} data={data} run={run} onClose={() => navigateScreen("publish")} onComplete={() => {setComposerMounted(false);setCreateSourceId(null);setGenerationVersion(version=>version+1);void navigateScreen("publish");}} setPendingGeneration={setPendingGeneration} />}
                 </div>
                 <div hidden={screen !== "publish"}><PublishPanel active={screen === "publish"} onEditingChange={setContentCopyEditing} data={data} run={run} onSaveCopy={saveContentCopy} pendingGeneration={pendingGeneration} generationVersion={generationVersion} onCreate={() => navigateScreen("create", composerMounted ? createSourceId || undefined : undefined)} /></div>
               </div>}
@@ -1581,19 +1582,22 @@ function BriefPanel({ data, run, setScreen, pendingPlan, setPendingGeneration }:
   );
 }
 
-function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, onCancel, onUsePlan, onStart, requiresPromptReview = false, submitLabel = "Generate", busyLabel = "Sending to Publish" }: { initial: CreateContentInitial; persona?: PersonaProfile; personaAssets?: PersonaMediaAsset[]; onSubmit: (payload: Record<string, unknown>) => Promise<void>; onCancel?: () => void; onUsePlan?: () => void; onStart?: (generation: PendingGeneration) => void; requiresPromptReview?: boolean; submitLabel?: string; busyLabel?: string }) {
+function CreateContentModule({ initial, draftKey, persona, personaAssets = [], onSubmit, onCancel, onUsePlan, onStart, requiresPromptReview = false, submitLabel = "Generate", busyLabel = "Sending to Publish" }: { initial: CreateContentInitial; draftKey?: string; persona?: PersonaProfile; personaAssets?: PersonaMediaAsset[]; onSubmit: (payload: Record<string, unknown>) => Promise<void>; onCancel?: () => void; onUsePlan?: () => void; onStart?: (generation: PendingGeneration) => void; requiresPromptReview?: boolean; submitLabel?: string; busyLabel?: string }) {
   const initialKey = JSON.stringify([initial.sourceLabel, initial.sourceTitle, initial.sourceDescription, initial.prompt, initial.caption, initial.hashtags, initial.kind, initial.model, initial.duration, initial.aspectRatio, initial.platform]);
   const appliedInitialKey = useRef(initialKey);
   const [activeInitial, setActiveInitial] = useState<CreateContentInitial>(initial);
   const [formVersion, setFormVersion] = useState(0);
   const [kind, setKind] = useState<GenerationKind>(initial.kind);
-  const [preferredModel, setModel] = useState<string>(initial.model || "");
+  const [preferredModel, setModel] = useState<string>(initial.model || (initial.kind === "video" ? "seedance-2.0" : ""));
+  const [promptInput, setPromptInput] = useState(initial.prompt);
+  const [draftReady, setDraftReady] = useState(!draftKey);
+  const [draftError, setDraftError] = useState("");
   const [catalog, setCatalog] = useState<CreateModelCatalog | null>(null);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
   const [preferredCopyModel, setCopyModel] = useState("");
   const modelOptions = catalog?.models[kind] || [];
-  const model = modelOptions.find(item => item.id === preferredModel)?.id || modelOptions[0]?.id || "";
+  const model = modelOptions.find(item => item.id === preferredModel)?.id || (kind === "video" ? modelOptions.find(item => item.id === "seedance-2.0")?.id : undefined) || modelOptions[0]?.id || "";
   const writingOptions = catalog?.models.text || [];
   const copyModel = kind === "text" ? model : writingOptions.find(item => item.id === preferredCopyModel)?.id || writingOptions[0]?.id || "";
   useEffect(() => {
@@ -1628,9 +1632,27 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   const modelsReady = (kind === "text" && !needsCopy) || (!modelsLoading && Boolean(model) && (!needsWriting || Boolean(copyModel)));
   const [selectedPersonaAssetIds, setSelectedPersonaAssetIds] = useState<string[]>(() => personaAssets.map(asset => asset.id));
   const visualAssetsEnabled = kind === "video" || kind === "image";
+  useEffect(() => {
+    if (!draftKey) return;
+    const saved = readCreateContentDraft(draftKey);
+    if (saved) {
+      setKind(saved.kind); setPromptInput(saved.prompt); setModel(saved.preferredModel); setCopyModel(saved.preferredCopyModel);
+      setDuration(saved.duration); setPlatform(saved.platform as Platform); setUsePersona(saved.usePersona);
+      setAspectRatio(saved.aspectRatio); setTone(saved.tone); setLength(saved.length); setVariants(saved.variants);
+      setCaptionMode(saved.captionMode); setHashtagsMode(saved.hashtagsMode); setCaptionInput(saved.captionInput); setHashtagsInput(saved.hashtagsInput);
+      setSelectedPersonaAssetIds(saved.selectedPersonaAssetIds);
+    }
+    setDraftReady(true);
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || !draftReady) return;
+    const saved = writeCreateContentDraft(draftKey, { version: 1, kind, prompt: promptInput, preferredModel, preferredCopyModel, duration: String(duration), platform, usePersona, aspectRatio, tone, length, variants, captionMode, hashtagsMode, captionInput, hashtagsInput, selectedPersonaAssetIds });
+    setDraftError(saved ? "" : "This browser could not save your draft. Keep this page open to retain your inputs.");
+  }, [draftKey, draftReady, kind, promptInput, preferredModel, preferredCopyModel, duration, platform, usePersona, aspectRatio, tone, length, variants, captionMode, hashtagsMode, captionInput, hashtagsInput, selectedPersonaAssetIds]);
   const resetFormFromInitial = (next: CreateContentInitial) => {
     const nextModel = next.model || "";
     setActiveInitial(next);
+    setPromptInput(next.prompt);
     setCaptionMode("generated"); setHashtagsMode("generated"); setCaptionInput(""); setHashtagsInput("");
     setKind(next.kind);
     setModel(nextModel);
@@ -1642,12 +1664,12 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   useEffect(() => {
     // The state already contains the initial values. Preserve edits through mount
     // effects and background refreshes that recreate an equivalent source object.
-    if (appliedInitialKey.current === initialKey) return;
+    if (draftKey || appliedInitialKey.current === initialKey) return;
     appliedInitialKey.current = initialKey;
     resetFormFromInitial(initial);
-  }, [initial, initialKey]);
+  }, [initial, initialKey, draftKey]);
   const changeKind = (next: GenerationKind) => {
-    const nextModel = catalog?.models[next][0]?.id || "";
+    const nextModel = (next === "video" ? catalog?.models.video.find(item => item.id === "seedance-2.0")?.id : undefined) || catalog?.models[next][0]?.id || "";
     setKind(next);
     setAspectRatio(next === "image" ? "4:5" : "9:16");
     setModel(nextModel);
@@ -1712,7 +1734,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
         <section className="create-card studio-prompt-panel">
           <div className="studio-section-heading"><span className="studio-step">1</span><div><h2>Describe your content</h2><p>A clear idea is all you need to start.</p></div></div>
           {activeInitial.sourceLabel !== "Direct generation" && <div className="studio-source"><span>{activeInitial.sourceLabel}</span><b>{activeInitial.sourceTitle}</b></div>}
-          <label className="studio-prompt-label">Generation prompt<textarea aria-label="Generation prompt" required name="prompt" defaultValue={activeInitial.prompt} placeholder="Describe your subject, the message and the style you want. For example: a warm, natural product demo showing how our coffee fits into a busy morning." /></label>
+          <label className="studio-prompt-label">Generation prompt<textarea aria-label="Generation prompt" required name="prompt" value={promptInput} onChange={event => setPromptInput(event.target.value)} placeholder="Describe your subject, the message and the style you want. For example: a warm, natural product demo showing how our coffee fits into a busy morning." /></label>
           <div className="studio-publishing-copy">
             <div className="studio-copy-field">
               <div className="studio-copy-heading"><label htmlFor="creation-caption">Caption</label><div className="studio-copy-mode" role="group" aria-label="Caption source"><div className={`studio-generated-choice${captionMode === "generated" ? " is-selected" : ""}`}><button type="button" aria-pressed={captionMode === "generated"} onClick={() => setCaptionMode("generated")}>Generated</button><select aria-label="Caption model" value={copyModel} disabled={modelsLoading || !writingOptions.length || (captionMode !== "generated" && !(requiresPromptReview && kind === "video"))} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking…" : "Unavailable"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div><button type="button" aria-pressed={captionMode === "user"} onClick={() => setCaptionMode("user")}>User input</button></div></div>
@@ -1722,7 +1744,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
               <div className="studio-copy-heading"><label htmlFor="creation-hashtags">Hashtags</label><div className="studio-copy-mode" role="group" aria-label="Hashtags source"><div className={`studio-generated-choice${hashtagsMode === "generated" ? " is-selected" : ""}`}><button type="button" aria-pressed={hashtagsMode === "generated"} onClick={() => setHashtagsMode("generated")}>Generated</button><select aria-label="Hashtags model" value={copyModel} disabled={modelsLoading || !writingOptions.length || (hashtagsMode !== "generated" && !(requiresPromptReview && kind === "video"))} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking…" : "Unavailable"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div><button type="button" aria-pressed={hashtagsMode === "user"} onClick={() => setHashtagsMode("user")}>User input</button></div></div>
               <textarea rows={2} id="creation-hashtags" aria-label="Hashtags" name="hashtags" disabled={hashtagsMode === "generated"} value={hashtagsMode === "user" ? hashtagsInput : ""} onChange={event => setHashtagsInput(event.target.value)} placeholder={hashtagsMode === "generated" ? "Generated when you create content" : "#YourBrand #YourTopic"}/>
             </div>
-            <p>{requiresPromptReview && kind === "video" ? "The selected writing model also prepares your video prompt. " : ""}Empty fields are generated. Caption and hashtag model choices stay in sync.</p>
+            {requiresPromptReview && kind === "video" && <p>The selected writing model also prepares your video prompt.</p>}
           </div>
           {onUsePlan && <button type="button" className="linkish" onClick={onUsePlan}>Load from Content Plan</button>}
         </section>
@@ -1743,13 +1765,13 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
             {kind === "text" && <><label>Tone<select aria-label="Tone" name="tone" value={tone} onChange={event => setTone(event.target.value)}>{["Practical founder-led","Educational","Contrarian","Executive concise"].map(value => <option key={value}>{value}</option>)}</select></label><label>Length<select aria-label="Length" name="length" value={length} onChange={event => setLength(event.target.value)}>{["Short","Medium","Long"].map(value => <option key={value}>{value}</option>)}</select></label></>}
           </div>
           </div>
-          <div className="studio-model-availability"><span role="status">{modelsLoading ? "Checking available models…" : kind === "text" && !needsCopy ? "Using your text. No writing model needed." : "Available models supported by this workflow"}</span></div>
+          {modelsLoading && <div className="studio-model-availability"><span role="status">Checking available models…</span></div>}
         </section>
         <section className="create-card studio-persona-panel" aria-label="Persona for this content">
           <div className="studio-persona-heading"><div className="studio-section-heading"><span className="studio-step">3</span><div><h2>Persona</h2><p>{persona?.displayName || "Saved persona"}</p></div></div><button type="button" className="studio-switch" role="switch" aria-label="Use Persona" aria-checked={usePersona} onClick={() => setUsePersona(current => !current)}><span className="studio-switch-track" aria-hidden="true"/><span>{usePersona ? "On" : "Off"}</span></button></div>
           <section className="studio-persona-assets" aria-label="Persona assets">
             <div className="studio-assets-heading"><h3>Assets <small>Optional</small></h3></div>
-            <p>{!usePersona ? "Turn on Persona to use your saved assets. Your selections are kept." : !visualAssetsEnabled ? "Text posts use your voice and audience. Assets are used for images and videos." : "Select a tile to include it. Empty slots are unavailable."}</p>
+            {(!usePersona || !visualAssetsEnabled) && <p>{!usePersona ? "Turn on Persona to use your saved assets. Your selections are kept." : "Text posts use your voice and audience. Assets are used for images and videos."}</p>}
             <div className="studio-persona-columns">{([
               {role:"logo",title:"Logo",icon:Sparkles}, {role:"product photo",title:"Product photos",icon:ImageIcon},
               {role:"avatar/persona",title:"Person / avatar",icon:UserRound}, {role:"audio",title:"Audio",icon:Mic}
@@ -1770,8 +1792,8 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           </section>
         </section>
         <footer className="studio-submit-bar">
-          <div><span className="studio-output-summary"><PlatformIcon platform={platform}/>{platform} · {kind === "text" ? "Text post" : kind === "image" ? "Image" : "Video"}{kind !== "text" && ` · ${aspectRatio}`}{kind === "video" && ` · ${duration}s`}</span>{(submitError || modelError) && <p className="provider-error" role="alert">{submitError || modelError}</p>}</div>
-          <div className="row-actions">{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}<button type="submit" className="primary" disabled={busy || !modelsReady}><Wand2 size={18}/>{busy ? <AnimatedDots label={busyLabel}/> : submitLabel}</button></div>
+          <div><span className="studio-output-summary"><PlatformIcon platform={platform}/>{platform} · {kind === "text" ? "Text post" : kind === "image" ? "Image" : "Video"}{kind !== "text" && ` · ${aspectRatio}`}{kind === "video" && ` · ${duration}s`}</span>{(submitError || modelError || draftError) && <p className="provider-error" role="alert">{submitError || modelError || draftError}</p>}</div>
+          <div className="row-actions">{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}<button type="submit" className="primary" disabled={busy || !modelsReady || !draftReady}><Wand2 size={18}/>{busy ? <AnimatedDots label={busyLabel}/> : submitLabel}</button></div>
         </footer>
       </div></fieldset>
 
@@ -1851,7 +1873,7 @@ function GenerationModal({ brief, personaAssets, onClose, onStart, onSubmit }: {
   );
 }
 
-function ResearchContentComposer({ initial, persona, personaAssets, run, onClose, onComplete, setPendingGeneration }: { initial: CreateContentInitial; persona?: PersonaProfile; personaAssets: PersonaMediaAsset[]; run: (a: string, p?: Record<string, unknown>, m?: string) => Promise<any>; onClose: () => void; onComplete: () => void; setPendingGeneration: (generation: PendingGeneration | null) => void }) {
+function ResearchContentComposer({ initial, draftKey, persona, personaAssets, run, onClose, onComplete, setPendingGeneration }: { initial: CreateContentInitial; draftKey: string; persona?: PersonaProfile; personaAssets: PersonaMediaAsset[]; run: (a: string, p?: Record<string, unknown>, m?: string) => Promise<any>; onClose: () => void; onComplete: () => void; setPendingGeneration: (generation: PendingGeneration | null) => void }) {
   const composerRef = useRef<HTMLDivElement>(null);
   const hasReviewed = useRef(false);
   const [promptReview, setPromptReview] = useState<{ videoPrompt: string } | null>(null);
@@ -1889,6 +1911,7 @@ function ResearchContentComposer({ initial, persona, personaAssets, run, onClose
       setSubmissionError("We could not queue this content. Your edits are still here; try again when ready.");
       return false;
     }
+    clearCreateContentDraft(draftKey);
     onComplete();
     return true;
   };
@@ -1943,7 +1966,7 @@ function ResearchContentComposer({ initial, persona, personaAssets, run, onClose
           </div>
         )}
         <div hidden={Boolean(promptReview)}>
-          <CreateContentModule requiresPromptReview initial={initial} persona={persona} personaAssets={personaAssets} onCancel={onClose} submitLabel="Generate" busyLabel={initial.kind === "video" ? "Preparing your prompt" : "Sending to Publish"} onSubmit={prepareGeneration} />
+          <CreateContentModule draftKey={draftKey} requiresPromptReview initial={initial} persona={persona} personaAssets={personaAssets} submitLabel="Generate" busyLabel={initial.kind === "video" ? "Preparing your prompt" : "Sending to Publish"} onSubmit={prepareGeneration} />
         </div>
       </section>
     </div>
@@ -1951,7 +1974,7 @@ function ResearchContentComposer({ initial, persona, personaAssets, run, onClose
 }
 
 function CreateContentPanel({ sourceId, data, run, onClose, onComplete, setPendingGeneration }: { sourceId: string | null; data: AppData; run: (a: string, p?: Record<string, unknown>, m?: string) => Promise<any>; onClose: () => void; onComplete: () => void; setPendingGeneration: (generation: PendingGeneration | null) => void }) {
-  const context = data.workspace.niche?.trim() || "your brand";
+  const draftKey = createContentDraftKey(data.user.id, data.workspace.id, sourceId);
   const defaultInitial: CreateContentInitial = {
     sourceLabel: "Direct generation",
     sourceTitle: "Generate from scratch",
@@ -1969,11 +1992,11 @@ function CreateContentPanel({ sourceId, data, run, onClose, onComplete, setPendi
   const initial = source ? createInitialFromResearchResult(source, data.promptTemplates) : defaultInitial;
   return (
     <div className="create-page">
-      {source ? <ResearchContentComposer initial={initial} persona={data.personaProfile} personaAssets={data.personaProfile.mediaAssets || []} run={run} onClose={onClose} onComplete={onComplete} setPendingGeneration={setPendingGeneration} /> : <CreateContentModule
+      {source ? <ResearchContentComposer draftKey={draftKey} initial={initial} persona={data.personaProfile} personaAssets={data.personaProfile.mediaAssets || []} run={run} onClose={onClose} onComplete={onComplete} setPendingGeneration={setPendingGeneration} /> : <CreateContentModule
         initial={initial}
+        draftKey={draftKey}
         persona={data.personaProfile}
         personaAssets={data.personaProfile.mediaAssets || []}
-        onCancel={onClose}
         onSubmit={async (payload) => {
           const result = await run("generateDirectContent", {
             ...payload,
@@ -1986,6 +2009,7 @@ function CreateContentPanel({ sourceId, data, run, onClose, onComplete, setPendi
           }, "Generation queued in Publish");
           setPendingGeneration(null);
           if (!result) throw new Error("Could not queue content. Your edits are still here; please try again.");
+          clearCreateContentDraft(draftKey);
           onComplete();
         }}
       />}

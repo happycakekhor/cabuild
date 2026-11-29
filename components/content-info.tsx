@@ -45,9 +45,6 @@ export default function ContentInfo({ item, asset, brief, onClose, onSaveCopy, o
   const [confirmClose, setConfirmClose] = useState(false);
   const copyFieldId = useId();
   const captionField = useRef<HTMLTextAreaElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const editing = draft !== null;
-  const wasEditing = useRef(false);
   const dirty = Boolean(draft && (draft.caption !== original.current?.caption || draft.hashtags !== original.current?.hashtags));
   useEffect(() => {
     onEditingChange?.(dirty || saving);
@@ -59,28 +56,25 @@ export default function ContentInfo({ item, asset, brief, onClose, onSaveCopy, o
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  useEffect(() => {
-    if (editing) captionField.current?.focus();
-    else if (wasEditing.current) editButton.current?.focus();
-    wasEditing.current = editing;
-  }, [editing]);
   const content = contentPresentation(item, asset, brief);
+  const savedCopy = { caption: item.copyRevision ? item.caption || "" : item.caption || content.caption, hashtags: (item.hashtags || []).join(" "), copyRevision: item.copyRevision || 0 };
+  const copy = draft || savedCopy;
   const settings = { ...asset?.generationSettings, ...item.generationSettings };
   const references = item.assetReferences || asset?.assetReferences || [];
   const TypeIcon = content.video ? Film : content.image ? ImageIcon : FileText;
   const expand = (title: string, value: string) => setExpanded({ title, value });
-  const edit = () => {
-    const next = { caption: item.copyRevision ? item.caption || "" : item.caption || content.caption, hashtags: (item.hashtags || []).join(" "), copyRevision: item.copyRevision || 0 };
-    original.current = next; setDraft(next); setSaveError(""); setSavedMessage("");
+  const changeCopy = (change: Partial<ContentCopyDraft>) => {
+    if (!draft) original.current = savedCopy;
+    setDraft({ ...copy, ...change }); setSaveError(""); setSavedMessage("");
   };
-  const cancelEdit = () => { setDraft(null); setSaveError(""); editButton.current?.focus(); };
+  const cancelEdit = () => { setDraft(null); setSaveError(""); setSavedMessage(""); captionField.current?.focus(); };
   const save = async () => {
     if (!draft || !onSaveCopy || savingRef.current) return;
     savingRef.current = true; setSaving(true); setSaveError("");
     try {
       const updated = await onSaveCopy(item.id, draft);
       setDraft(null); setSavedMessage(updated.approvalStatus === "pending" ? "Changes saved. Approval is required before publishing." : "Changes saved.");
-      editButton.current?.focus();
+      requestAnimationFrame(() => captionField.current?.focus());
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not save. Your edits are still here."); }
     finally { savingRef.current = false; setSaving(false); }
   };
@@ -111,14 +105,14 @@ export default function ContentInfo({ item, asset, brief, onClose, onSaveCopy, o
       </div>
       <div className="content-detail-copy">
         <div className="content-detail-identity"><span className="creator-output-platform"><PlatformIcon platform={item.platform} />{item.platform}</span><span className={`status ${item.status}`}>{content.status}</span></div>
-        {onSaveCopy && <div className="content-copy-toolbar"><span>{item.status === "published" ? "Edit saved copy; published posts stay unchanged." : "Edit your saved caption and hashtags."}</span><button ref={editButton} type="button" onClick={edit} disabled={Boolean(draft) || saving}>Edit caption & hashtags</button></div>}
+        {onSaveCopy && item.status === "published" && <p className="content-copy-feedback">Changes update saved copy; published posts stay unchanged.</p>}
         {savedMessage && <p className="content-copy-feedback" role="status">{savedMessage}</p>}
-        {draft ? <form className="content-copy-editor" onSubmit={event => { event.preventDefault(); void save(); }} aria-label="Edit caption and hashtags" aria-busy={saving}>
-          <fieldset disabled={saving}><label><span id={`${copyFieldId}-caption`}>Caption</span><textarea aria-labelledby={`${copyFieldId}-caption`} ref={captionField} rows={6} maxLength={20000} value={draft.caption} onChange={event => setDraft({ ...draft, caption: event.target.value })}/></label>
-          <label><span id={`${copyFieldId}-hashtags`}>Hashtags</span><textarea aria-labelledby={`${copyFieldId}-hashtags`} rows={3} maxLength={8000} value={draft.hashtags} onChange={event => setDraft({ ...draft, hashtags: event.target.value })} aria-describedby="content-copy-tags-help"/></label>
+        {onSaveCopy ? <form className="content-copy-editor" onSubmit={event => { event.preventDefault(); void save(); }} aria-label="Edit caption and hashtags" aria-busy={saving}>
+          <fieldset disabled={saving}><label><span id={`${copyFieldId}-caption`}>Caption</span><textarea aria-labelledby={`${copyFieldId}-caption`} ref={captionField} rows={6} maxLength={20000} value={copy.caption} onChange={event => changeCopy({ caption: event.target.value })}/></label>
+          <label><span id={`${copyFieldId}-hashtags`}>Hashtags</span><textarea aria-labelledby={`${copyFieldId}-hashtags`} rows={3} maxLength={8000} value={copy.hashtags} onChange={event => changeCopy({ hashtags: event.target.value })} aria-describedby="content-copy-tags-help"/></label>
           <p id="content-copy-tags-help">Separate hashtags with spaces, commas or new lines. Empty fields stay empty.</p>
           {saveError && <p className="provider-error" role="alert">{saveError}</p>}
-          <div className="content-copy-actions"><button type="button" onClick={cancelEdit}>Cancel</button><button type="submit" className="primary" disabled={!dirty}>{saving ? "Saving…" : "Save changes"}</button></div></fieldset>
+          <div className="content-copy-actions"><button type="button" onClick={cancelEdit} disabled={!draft}>Cancel</button><button type="submit" className="primary" disabled={!dirty}>{saving ? "Saving…" : "Save changes"}</button></div></fieldset>
         </form> : <><TextSection title="Caption" value={content.caption} empty="No caption saved." onExpand={expand} /><TextSection title="Hashtags" value={(item.hashtags || []).join(" ")} empty="No hashtags saved." onExpand={expand} /></>}
         <TextSection title="Description" value={content.description} empty="No description saved for this content." onExpand={expand} />
         {(item.error || asset?.error) && <TextSection title="Generation error" value={item.error || asset?.error} empty="" onExpand={expand} />}

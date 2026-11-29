@@ -25,8 +25,8 @@ const assert = require('node:assert/strict');
   const waitModels = async () => { await page.getByLabel('Caption model',{exact:true}).waitFor(); await page.waitForFunction(() => !document.querySelector('.studio-model-availability')?.textContent.includes('Checking')); };
   const refreshModels = async () => { await page.reload(); await waitModels(); };
   for (const width of [1920, 390]) {
-    phase = 0; fail = false; await page.setViewportSize({ width, height: width === 1920 ? 1080 : 844 }); await page.goto(base + '/?view=create'); await waitModels();
-    assert.equal(await model().inputValue(), 'veo-fast'); assert.equal(await writer().inputValue(), 'gpt-6.1-sol');
+    await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('cabuild:create-draft:')).forEach(k=>localStorage.removeItem(k)));phase = 0; fail = false; await page.setViewportSize({ width, height: width === 1920 ? 1080 : 844 }); await page.goto(base + '/?view=create'); await waitModels();
+    assert.equal(await model().inputValue(), 'seedance-2.0'); assert.equal(await writer().inputValue(), 'gpt-6.1-sol');
     await page.getByLabel('Generation prompt', { exact: true }).fill('Keep this draft across refreshes');
     await writer().selectOption('gpt-6.2-sol'); await model().selectOption('seedance-2.0'); assert.equal(await page.getByLabel('Hashtags model',{exact:true}).inputValue(),'gpt-6.2-sol'); assert.equal(await page.getByRole('button',{name:'Refresh models',exact:true}).count(),0);
     await model().selectOption('veo-fast'); phase = 1; await refreshModels(); assert.equal(await model().inputValue(), 'seedance-2.0'); assert.equal(await model().locator('option').count(), 1); assert.equal(await writer().locator('option').count(), 1);
@@ -36,7 +36,7 @@ const assert = require('node:assert/strict');
     await manual(); await page.getByLabel('Caption', { exact: true }).fill('My exact caption'); await page.getByLabel('Hashtags', { exact: true }).fill('#MyTag'); assert(await page.getByRole('button', { name: 'Generate', exact: true }).isEnabled());
     await page.getByRole('button', { name: 'Generate', exact: true }).click(); await page.getByText('Could not queue content. Your edits are still here; please try again.', { exact: true }).waitFor(); assert.equal(posts.at(-1).generationModel, 'user-input'); assert.equal(posts.at(-1).caption, 'My exact caption');
     assert.equal(await page.getByLabel('Generation prompt', { exact: true }).inputValue(), 'Keep this draft across refreshes');
-    fail = false; await refreshModels(); assert.equal(await page.getByLabel('Caption', { exact: true }).inputValue(), ''); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    fail = false; await refreshModels(); assert.equal(await page.getByLabel('Caption', { exact: true }).inputValue(), 'My exact caption'); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   }
   data.competitorResults = [{id:'research-model-fixture',workspaceId:data.workspace.id,platform:'tiktok',url:'https://fixture.test/research',title:'Research model test',description:'Coffee',mediaType:'video',views:10,likes:1,comments:0}];
   writingUnavailable = true;
