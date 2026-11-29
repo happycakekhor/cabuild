@@ -82,12 +82,12 @@ function publishDescription(item: PublishItem, asset?: Asset) {
 async function sendToUploadPost(item: PublishItem, asset?: Asset) {
   const description = publishDescription(item, asset);
   if (asset?.assetUrl && (item.generationType === "image" || asset.type === "image")) {
-    return publishPhotoPost({ title: item.title, description, platform: item.platform, photoUrl: asset.assetUrl, scheduledAt: undefined });
+    return publishPhotoPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId, photoUrl: asset.assetUrl, scheduledAt: undefined });
   }
   if (asset?.assetUrl && asset.type!=="text") {
-    return publishVideoPost({ title: item.title, description, platform: item.platform, videoUrl: asset.assetUrl, scheduledAt: undefined });
+    return publishVideoPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId, videoUrl: asset.assetUrl, scheduledAt: undefined });
   }
-  return publishTextPost({ title: item.title, description, platform: item.platform, scheduledAt: undefined });
+  return publishTextPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId, scheduledAt: undefined });
 }
 
 async function autoPublishReadySourceWatcherItems(workspaceId: string, action: string, assetId?: string) {
@@ -1257,7 +1257,7 @@ export async function POST(req: Request) {
   }
 
   if (action === "auditConnectedSocials") {
-    const accounts = (await getConnectedUploadPostAccounts()).filter((account) => !account.reauthRequired);
+    const accounts = (await getConnectedUploadPostAccounts(workspaceId)).filter((account) => !account.reauthRequired && account.url);
     if (accounts.length === 0) return NextResponse.json({ audits: [], connectedAccounts: [] });
     const audits = [];
     for (const account of accounts) {

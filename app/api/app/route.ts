@@ -27,7 +27,7 @@ export async function GET() {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const db = await readDb();
-  const connectedSocialAccounts = await getConnectedUploadPostAccounts().catch(() => []);
+  const connectedSocialAccounts = await getConnectedUploadPostAccounts(user.workspaceId).catch(() => []);
   const workspace = db.workspaces.find((item) => item.id === user.workspaceId)!;
   const workspaceAssets = db.assets.filter((item) => item.workspaceId === workspace.id);
   const scoped = {

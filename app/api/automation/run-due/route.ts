@@ -191,10 +191,10 @@ function publishDescription(item: PublishItem, asset?: Asset) {
 async function sendToUploadPost(item: PublishItem, asset?: Asset) {
   const description = publishDescription(item, asset);
   if (asset?.assetUrl && (item.generationType === "image" || asset.type === "image")) {
-    return publishPhotoPost({ title: item.title, description, platform: item.platform, photoUrl: asset.assetUrl });
+    return publishPhotoPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId, photoUrl: asset.assetUrl });
   }
-  if (asset?.assetUrl && asset.type!=="text") return publishVideoPost({ title: item.title, description, platform: item.platform, videoUrl: asset.assetUrl });
-  return publishTextPost({ title: item.title, description, platform: item.platform });
+  if (asset?.assetUrl && asset.type!=="text") return publishVideoPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId, videoUrl: asset.assetUrl });
+  return publishTextPost({ title: item.platform === "YouTube" ? description.slice(0, 100) : description, description, platform: item.platform, workspaceId: item.workspaceId });
 }
 
 async function log(workspaceId: string, entry: { action: string; label: string; status: "started" | "success" | "failed" | "info"; provider?: "apify" | "kie" | "upload-post" | "local" | "system"; prompt?: string; details?: Record<string, unknown>; error?: string }) {

@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 import PageIntro from "@/components/page-intro";
 import CreatorPageHeader from "@/components/creator-page-header";
+import UploadPanel from "@/components/upload-panel";
 import SettingsPanel from "@/components/settings-panel";
 import SocialAuditPanel from "@/components/social-audit-panel";
 import AnalyticsPanel from "@/components/analytics-panel";
@@ -394,7 +395,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const normalViews = new Set(["audit", "persona", "research", "create", "publish", "automation", "analyse", "logs", "settings", "account"]);
+    const normalViews = new Set(["audit", "persona", "research", "create", "publish", "upload", "automation", "analyse", "logs", "settings", "account"]);
     const applyLocation = () => {
       const params = new URLSearchParams(window.location.search);
       const requested = params.get("view");
@@ -510,6 +511,7 @@ export default function Home() {
               </div>}
               {screen === "drama" && <DramaWorkspacePanel src="/drama-studio" title="Drama Studio" refresh={refresh} />}
               {screen === "asset-library" && <DramaWorkspacePanel src="/drama-studio/assets" title="Asset Library" refresh={refresh} />}
+              {screen === "upload" && <UploadPanel key={data.workspace.id} data={data} refresh={refresh} onNavigate={navigateScreen} />}
               {screen === "automation" && <AutomationPanel data={data} run={run} refresh={refresh} />}
               {screen === "analyse" && <AnalyticsPanel data={data} onNavigate={navigateScreen} />}
               {screen === "logs" && <LogPanel data={data} />}
@@ -2130,7 +2132,7 @@ function PublishPanel({ data, run, pendingGeneration, onCreate, generationVersio
     <div className="publish-page">
 
       {infoItem && <ContentInfo key={infoItem.id} onEditingChange={onEditingChange} onSaveCopy={onSaveCopy} item={infoItem} asset={data.assets.find(asset => asset.id === infoItem.assetId)} brief={data.briefs.find(brief => brief.id === data.assets.find(asset => asset.id === infoItem.assetId)?.briefId)} onClose={() => setInfoId(null)} />}
-      <CreatorPageHeader title="My Contents" art="library"><button id="content-editor-toggle" type="button" className="primary" onClick={onCreate}><Plus size={17}/>Create Content</button></CreatorPageHeader>
+      <CreatorPageHeader title="My Contents" art="library"><a className="button" href="/?view=upload">Go to Uploading</a><button id="content-editor-toggle" type="button" className="primary" onClick={onCreate}><Plus size={17}/>Create Content</button></CreatorPageHeader>
       {generationNotice && <div className="generation-notice">{generationNotice}</div>}
       <section id="content-library" tabIndex={-1} className="content-library-filters" aria-label="Filter and sort contents">
         <div className="library-view-heading"><h2><Clock3 size={20}/>Content history</h2><div className="library-view-actions"><span aria-live="polite">{visibleQueue.length} of {queue.length} records</span><div className="library-layout-switch" role="group" aria-label="Content layout"><button type="button" aria-label="Grid view" aria-pressed={layout === "grid"} onClick={() => changeLayout("grid")}><LayoutGrid size={16} aria-hidden="true" />Grid</button><button type="button" aria-label="Rows view" aria-pressed={layout === "rows"} onClick={() => changeLayout("rows")}><List size={16} aria-hidden="true" />Rows</button></div></div></div>

@@ -15,7 +15,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     const item = db.publishQueue.find(row => row.id === params.id && row.workspaceId === user.workspaceId);
     if (!item) return { error: "Content not found.", status: 404 };
     if ((item.copyRevision || 0) !== body.copyRevision) return { error: "This copy changed elsewhere. Cancel editing to load the latest version, then try again. Your draft is still here.", status: 409, item };
-    if (item.publishingStartedAt && item.status !== "published") return { error: "Publishing is in progress. Wait for it to finish before editing this copy.", status: 409 };
+    if ((item.publishingStartedAt && !item.uploads?.length && item.status !== "published") || item.uploads?.some(upload => ["submitting", "processing", "unknown"].includes(upload.status))) return { error: "Publishing is in progress. Wait for it to finish before editing this copy.", status: 409 };
     item.caption = body.caption;
     item.hashtags = body.hashtags.split(/[\s,]+/u).filter(Boolean);
     item.copyRevision = (item.copyRevision || 0) + 1;

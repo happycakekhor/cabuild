@@ -13,6 +13,7 @@ import "./persona-editor.css";
 import "./green-accents.css";
 import "./content-library.css";
 import "./create-content.css";
+import "./uploading.css";
 
 export const metadata: Metadata = {
   title: "ContentAgent Social",

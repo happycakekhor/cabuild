@@ -1,10 +1,11 @@
-import { Activity, BarChart3, BookOpen, Box, Bug, CalendarDays, Clapperboard, Info, Radar, RefreshCcw, Sparkles, UserRound, WandSparkles } from "lucide-react";
+import { Upload, Activity, BarChart3, BookOpen, Box, Bug, CalendarDays, Clapperboard, Info, Radar, RefreshCcw, Sparkles, UserRound, WandSparkles } from "lucide-react";
 
 export type HeaderWorkspaceMode = "normal" | "drama" | null;
 export const normalPages = [
   { id: "persona", label: "Persona", detail: "Voice, audience and brand assets", icon: UserRound },
   { id: "research", label: "Research", detail: "Find proven topics and source content", icon: Radar },
   { id: "publish", label: "My Contents", detail: "Create content and review your outputs", icon: CalendarDays },
+  { id: "upload", label: "Uploading", detail: "Upload saved content and manage connected accounts", icon: Upload },
   { id: "automation", label: "Automation", detail: "Schedule repeatable content workflows", icon: RefreshCcw },
   { id: "audit", label: "Social Audit", detail: "Understand connected-account performance", icon: BarChart3 },
   { id: "analyse", label: "Analyze", detail: "Track themes, gaps and performance", icon: Activity },

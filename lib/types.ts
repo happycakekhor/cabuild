@@ -48,6 +48,8 @@ export type Workspace = {
   plan: "Starter" | "Pro" | "Agency";
   credits: number;
   setup: number;
+  uploadPostProfile?: string;
+  disabledUploadAccounts?: string[];
 };
 
 export type BrandKit = {
@@ -272,6 +274,22 @@ export type PublishItem = {
   publishingStartedAt?: string;
   copyRevision?: number;
   copyUpdatedAt?: string;
+  uploads?: ContentUpload[];
+};
+
+export type ContentUpload = {
+  id: string;
+  accountId: string;
+  platform: string;
+  accountName: string;
+  caption?: string;
+  profile: string;
+  status: "submitting" | "processing" | "published" | "failed" | "unknown" | "draft";
+  createdAt: string;
+  requestId?: string;
+  jobId?: string;
+  message?: string;
+  postUrl?: string;
 };
 
 export type AutomationRule = {
