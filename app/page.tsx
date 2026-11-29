@@ -1571,7 +1571,6 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   const [catalog, setCatalog] = useState<CreateModelCatalog | null>(null);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [catalogError, setCatalogError] = useState("");
-  const [modelRefresh, setModelRefresh] = useState(0);
   const [preferredCopyModel, setCopyModel] = useState("");
   const modelOptions = catalog?.models[kind] || [];
   const model = modelOptions.find(item => item.id === preferredModel)?.id || modelOptions[0]?.id || "";
@@ -1582,13 +1581,13 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
     setModelsLoading(true); setCatalogError("");
     void fetch("/api/account/create-models", { cache: "no-store", signal: controller.signal }).then(async response => {
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not check models. Try refreshing.");
+      if (!response.ok) throw new Error(result.error || "Could not check models. Reload the page to try again.");
       if (!controller.signal.aborted) setCatalog(result);
     }).catch(error => {
-      if (!controller.signal.aborted) { setCatalog(null); setCatalogError(error instanceof Error ? error.message : "Could not check models. Try refreshing."); }
+      if (!controller.signal.aborted) { setCatalog(null); setCatalogError(error instanceof Error ? error.message : "Could not check models. Reload the page to try again."); }
     }).finally(() => { if (!controller.signal.aborted) setModelsLoading(false); });
     return () => controller.abort();
-  }, [modelRefresh]);
+  }, []);
   const [duration, setDuration] = useState(closestDuration(initial.duration || 8, durationOptionsForModel(initial.model || "")));
   const [platform, setPlatform] = useState<Platform>(initial.platform || defaultPlatformForKind(initial.kind));
   const [usePersona, setUsePersona] = useState(true);
@@ -1644,7 +1643,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
   }, [model]);
   const submit = async (form: FormData) => {
     if (submitBusy.current) return;
-    if (!modelsReady) { setSubmitError(modelError || "Wait for available models, or refresh models to try again."); return; }
+    if (!modelsReady) { setSubmitError(modelError || "Wait for available models, or reload the page to try again."); return; }
     submitBusy.current = true;
     setSubmitError("");
     setBusy(true);
@@ -1695,16 +1694,15 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           {activeInitial.sourceLabel !== "Direct generation" && <div className="studio-source"><span>{activeInitial.sourceLabel}</span><b>{activeInitial.sourceTitle}</b></div>}
           <label className="studio-prompt-label">Generation prompt<textarea aria-label="Generation prompt" required name="prompt" defaultValue={activeInitial.prompt} placeholder="Describe your subject, the message and the style you want. For example: a warm, natural product demo showing how our coffee fits into a busy morning." /></label>
           <div className="studio-publishing-copy">
-            <div className="studio-writing-model"><label>{kind === "text" ? "Text model" : requiresPromptReview && kind === "video" ? "Writing model · prompt, caption & hashtags" : "Caption & hashtag model"}<select aria-label="Writing model" value={copyModel} disabled={modelsLoading || !writingOptions.length || !needsWriting} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking models…" : "No available models"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button type="button" onClick={() => { setCaptionMode("user"); setHashtagsMode("user"); }}>Use my own text</button></div>
             <div className="studio-copy-field">
-              <div className="studio-copy-heading"><label htmlFor="creation-caption">Caption</label><div className="studio-copy-mode" role="group" aria-label="Caption source">{(["generated", "user"] as const).map(mode => <button key={mode} type="button" aria-pressed={captionMode === mode} onClick={() => setCaptionMode(mode)}>{mode === "generated" ? "Generated" : "User input"}</button>)}</div></div>
-              <textarea id="creation-caption" aria-label="Caption" name="caption" disabled={captionMode === "generated"} value={captionMode === "user" ? captionInput : ""} onChange={event => setCaptionInput(event.target.value)} placeholder={captionMode === "generated" ? "Generated when you create content" : "Write your caption, or leave empty to generate"}/>
+              <div className="studio-copy-heading"><label htmlFor="creation-caption">Caption</label><div className="studio-copy-mode" role="group" aria-label="Caption source"><div className={`studio-generated-choice${captionMode === "generated" ? " is-selected" : ""}`}><button type="button" aria-pressed={captionMode === "generated"} onClick={() => setCaptionMode("generated")}>Generated</button><select aria-label="Caption model" value={copyModel} disabled={modelsLoading || !writingOptions.length || (captionMode !== "generated" && !(requiresPromptReview && kind === "video"))} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking…" : "Unavailable"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div><button type="button" aria-pressed={captionMode === "user"} onClick={() => setCaptionMode("user")}>User input</button></div></div>
+              <textarea rows={5} id="creation-caption" aria-label="Caption" name="caption" disabled={captionMode === "generated"} value={captionMode === "user" ? captionInput : ""} onChange={event => setCaptionInput(event.target.value)} placeholder={captionMode === "generated" ? "Generated when you create content" : "Write your caption, or leave empty to generate"}/>
             </div>
             <div className="studio-copy-field">
-              <div className="studio-copy-heading"><label htmlFor="creation-hashtags">Hashtags</label><div className="studio-copy-mode" role="group" aria-label="Hashtags source">{(["generated", "user"] as const).map(mode => <button key={mode} type="button" aria-pressed={hashtagsMode === mode} onClick={() => setHashtagsMode(mode)}>{mode === "generated" ? "Generated" : "User input"}</button>)}</div></div>
-              <input id="creation-hashtags" aria-label="Hashtags" name="hashtags" disabled={hashtagsMode === "generated"} value={hashtagsMode === "user" ? hashtagsInput : ""} onChange={event => setHashtagsInput(event.target.value)} placeholder={hashtagsMode === "generated" ? "Generated when you create content" : "#YourBrand #YourTopic"}/>
+              <div className="studio-copy-heading"><label htmlFor="creation-hashtags">Hashtags</label><div className="studio-copy-mode" role="group" aria-label="Hashtags source"><div className={`studio-generated-choice${hashtagsMode === "generated" ? " is-selected" : ""}`}><button type="button" aria-pressed={hashtagsMode === "generated"} onClick={() => setHashtagsMode("generated")}>Generated</button><select aria-label="Hashtags model" value={copyModel} disabled={modelsLoading || !writingOptions.length || (hashtagsMode !== "generated" && !(requiresPromptReview && kind === "video"))} onChange={event => kind === "text" ? changeModel(event.target.value) : setCopyModel(event.target.value)}>{!writingOptions.length && <option value="">{modelsLoading ? "Checking…" : "Unavailable"}</option>}{writingOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div><button type="button" aria-pressed={hashtagsMode === "user"} onClick={() => setHashtagsMode("user")}>User input</button></div></div>
+              <textarea rows={2} id="creation-hashtags" aria-label="Hashtags" name="hashtags" disabled={hashtagsMode === "generated"} value={hashtagsMode === "user" ? hashtagsInput : ""} onChange={event => setHashtagsInput(event.target.value)} placeholder={hashtagsMode === "generated" ? "Generated when you create content" : "#YourBrand #YourTopic"}/>
             </div>
-            <p>Empty fields are generated from your content. Your own text is kept as entered.</p>
+            <p>{requiresPromptReview && kind === "video" ? "The selected writing model also prepares your video prompt. " : ""}Empty fields are generated. Caption and hashtag model choices stay in sync.</p>
           </div>
           {onUsePlan && <button type="button" className="linkish" onClick={onUsePlan}>Load from Content Plan</button>}
         </section>
@@ -1713,7 +1711,7 @@ function CreateContentModule({ initial, persona, personaAssets = [], onSubmit, o
           <div className="studio-type-options" role="group" aria-label="Content type">{(["video","image","text"] as const).map(value => <button key={value} type="button" aria-pressed={kind === value} className={kind === value ? "on" : ""} onClick={() => changeKind(value)}>{value === "video" ? <Film size={32}/> : value === "image" ? <ImageIcon size={32}/> : <FileText size={32}/>}<span>{value === "text" ? "Text post" : value === "image" ? "Image" : "Video"}</span></button>)}</div>
           <fieldset className="studio-platform-options"><legend>Primary platform</legend><div>{Array.from(new Set([...platforms,"YouTube",platform])).map(value => <label key={value}><input type="radio" name="platform" value={value} checked={platform === value} onChange={() => setPlatform(value as Platform)}/><span><PlatformIcon platform={value}/>{value}</span></label>)}</div></fieldset>
           <div className="studio-output-controls">
-          <div className="studio-setting-pair studio-model-selection"><label>Model<select aria-label="Generation model" value={model} disabled={modelsLoading || !modelOptions.length || (kind === "text" && !needsCopy)} onChange={event => changeModel(event.target.value)}>{!modelOptions.length && <option value="">{modelsLoading ? "Checking models…" : "No available models"}</option>}{modelOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><button type="button" disabled={modelsLoading} onClick={() => setModelRefresh(value => value + 1)} aria-label="Refresh models"><RefreshCcw size={14}/></button></div>
+          <div className="studio-setting-pair studio-model-selection"><label>Model<select aria-label="Generation model" value={model} disabled={modelsLoading || !modelOptions.length || (kind === "text" && !needsCopy)} onChange={event => changeModel(event.target.value)}>{!modelOptions.length && <option value="">{modelsLoading ? "Checking models…" : "No available models"}</option>}{modelOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label></div>
           <div className="studio-format-options">
             {kind === "video" && <div className="studio-duration">
               <div className="studio-duration-heading"><label htmlFor="creation-duration">Duration</label><output htmlFor="creation-duration">{duration} s</output></div>

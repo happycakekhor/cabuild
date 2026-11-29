@@ -10,7 +10,7 @@ export function contentPresentation(item: PublishItem, asset?: Asset, brief?: Br
   const description = brief?.description?.trim() || (typeof settings.description === "string" ? settings.description.trim() : "");
   const copy = caption || description;
   const firstLine = copy.split(/\n/)[0];
-  const title = firstLine ? firstLine.length > 140 ? `${firstLine.slice(0, 137)}…` : firstLine : `Untitled ${type.toLowerCase()}`;
+  const title = firstLine ? firstLine : `Untitled ${type.toLowerCase()}`;
   return { video, image, type, caption, description, title, url: item.assetUrl || asset?.assetUrl,
     summary: description || (caption.includes("\n") ? caption.slice(caption.indexOf("\n") + 1).trim() : ""),
     status: item.status === "done" ? "Ready" : item.status.charAt(0).toUpperCase() + item.status.slice(1) };

@@ -12,18 +12,15 @@
 .app-shell .normal-workspace-frame .quick-create.creation-studio .creation-fields > .studio-persona-panel { grid-column:2; grid-row:2; gap:12px; }
 .studio-publishing-copy { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .studio-copy-field { display:grid; gap:8px; }
-.studio-writing-model { display:flex; align-items:flex-end; gap:10px; min-width:0; }
-.studio-writing-model > label { flex:1; }
-.app-shell .quick-create .studio-writing-model > button { min-height:44px; padding:8px 12px; font-size:.8125rem; }
 .studio-model-availability { margin:-9px 0 -3px; color:var(--creator-muted); font-size:11px; line-height:1.4; }
 .studio-model-selection { display:flex; align-items:flex-end; gap:8px; }
 .studio-model-selection > label { flex:1; }
 .app-shell .quick-create .studio-model-selection button { min-width:44px; min-height:44px; padding:8px; }
 .studio-copy-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
-.studio-copy-mode { display:flex; gap:4px; background:#f0f3eb; padding:3px; border-radius:9px; }
+.studio-copy-mode { min-width:0; max-width:100%; display:flex; gap:4px; background:#f0f3eb; padding:3px; border-radius:9px; }
 .app-shell .quick-create .studio-copy-mode button { min-height:44px; padding:6px 10px; font-size:.8125rem; border:1px solid transparent; background:transparent; }
 .app-shell .quick-create .studio-copy-mode button[aria-pressed=true] { background:#fff; border-color:#a6bca0; color:#294d35; }
-.app-shell .quick-create .studio-copy-field textarea { height:clamp(72px,10dvh,140px); min-height:72px; padding:10px 12px; }
+.app-shell .quick-create .studio-copy-field textarea { height:calc(clamp(72px,10dvh,140px) + 24px); min-height:96px; padding:10px 12px; line-height:24px; }
 .app-shell .quick-create .studio-copy-field input { padding:10px 12px; }
 .studio-publishing-copy > p { grid-column:1/-1; margin:0; font-size:11px; line-height:1.5; color:var(--creator-muted); }
 .app-shell .quick-create .studio-copy-field :disabled { opacity:1; background:#f3f5f0; color:var(--creator-muted); }
@@ -148,3 +145,16 @@
 .quick-create :is(button,select,input,textarea,summary) { scroll-margin-top:90px; scroll-margin-bottom:24px; }
 
 @media(min-width:1650px) { .app-shell .normal-workspace-frame .quick-create.creation-studio .creation-fields { min-height:calc(100dvh - 241px); } }
+
+/* Model choice belongs to the Generated segment; the two copy fields share one writing request. */
+.studio-generated-choice { display:flex; align-items:center; min-width:0; border:1px solid transparent; border-radius:7px; }
+.studio-generated-choice.is-selected { background:#fff; border-color:#a6bca0; }
+.app-shell .quick-create .studio-generated-choice button[aria-pressed=true] { border-color:transparent; background:transparent; }
+.app-shell .quick-create .studio-generated-choice select { width:clamp(120px,10vw,180px); min-width:0; border:0; border-left:1px solid var(--creator-border); border-radius:0 6px 6px 0; background:transparent; font-size:.8125rem; }
+.app-shell .quick-create .studio-copy-field textarea[name=hashtags] { height:72px; min-height:72px; }
+@media(max-width:600px) {
+ .studio-copy-mode { width:100%; }
+ .studio-generated-choice { flex:1; }
+ .app-shell .quick-create .studio-generated-choice select { flex:1; width:100%; }
+ .app-shell .quick-create .studio-copy-mode button { flex:none; padding-inline:8px; }
+}
