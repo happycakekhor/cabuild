@@ -1,4 +1,10 @@
 # CABuild Project Handoff
+## 2026-11-29 — Stable duration height and larger content-type choices
+
+- User clarified that “scroll bar” means the duration slider in Create Content section2. Fixed-duration and adjustable-duration states now reserve the same control and endpoint-label space, so switching Veo/Seedance does not change panel or form heights. The fixed state uses a compact Fixed label; model duration limits and submitted values are unchanged.
+- Video, Image and Text post are larger vertical icon-and-label choices:94px minimum height,32px icons and16px labels. Existing selected state, keyboard behavior and responsive reflow remain. The standard1920x1080 form retains its aligned panels and single-screen fit.
+- Focused browser coverage compares form/panel dimensions before and after the duration slider appears across desktop/mobile, verifies larger content-type targets, and retains generation/source/draft/Persona checks. Release evidence is recorded in the persistent project log.
+
 ## 2026-11-29 — Compact Persona tiles and direct duration controls
 
 - Create Content Persona is approximately30% shorter for the standard four-asset1920x1080 layout. Each media tile is now the entire keyboard-operable switch, with selected border/fill/checkmark and explicit state text. Empty slots remain disabled; category columns, type restrictions, master switch and selected subsets persist. Removed References and its one-off-upload dialog/state from this module at the user's request; standalone Persona and Automation uploads are unchanged.
