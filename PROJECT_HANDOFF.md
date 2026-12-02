@@ -1,4 +1,10 @@
 # CABuild Project Handoff
+## 2026-12-02 — Uploading composer redesign from ten product references
+
+- Replaced the large account-card dashboard with an account rail, central saved-content composer and separate preview, informed by ten official publishing UI references. The visual content picker supports search and type filters; account management is a dialog and upload history has its own view. CABUILD's existing Content Creator shell and header remain consistent with Persona–My Contents.
+- All connections and their usability states remain visible. Single-account selection, explicit review/approval/retry, durable receipts, workspace isolation and duplicate guards retain their existing API behavior. Live account inspection remains skipped per user instruction.
+- Research/source mapping: `docs/uploading-design-references.md`; screenshot gallery: `C:/Codex/MarkdownFiles/CA/uploading-references-2026-12-02/index.html`. Browser fixture coverage now exercises the redesigned journey, six widths, filters, modal focus, management persistence, history, image previews and reduced motion. Release validation is recorded in the persistent log.
+
 ## 2026-11-29 — Dedicated Uploading and connected-account controls
 
 - Added Content Creator → Uploading after My Contents using the established workspace layout. Lists workspace-connected Upload Post accounts, including missing handles, reconnect states and unsupported platforms. Add/reconnect opens a provider connection page; enable/disable persists locally and Remove confirms a single-platform disconnect. No automatic production connection changes.
